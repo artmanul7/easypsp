@@ -11,81 +11,139 @@ exec > "$W/install.log" 2>&1
 python3 - "$0" <<'PYEOF'
 import ctypes as c, hashlib, json, os, select, shutil, struct, subprocess, sys, tarfile, threading, time, urllib.request
 from pathlib import Path
+import re
 SELF = Path(sys.argv[1]); R = Path('/data/banana/easypsp'); W = R / 'downloads'
 UA = {'User-Agent': 'EasyPSP-installer'}
-GREEN, TEXT, DIM, BG = (90, 200, 90), (230, 235, 243), (150, 170, 190), (14, 22, 35)
+class Color(c.Structure):
+    _fields_ = [(name, c.c_uint8) for name in ('r', 'g', 'b', 'a')]
+
+
+class Rect(c.Structure):
+    _fields_ = [(name, c.c_int) for name in ('x', 'y', 'w', 'h')]
+
+
+class DisplayMode(c.Structure):
+    _fields_ = [('format', c.c_uint32), ('w', c.c_int), ('h', c.c_int),
+                ('refresh_rate', c.c_int), ('driverdata', c.c_void_p)]
+
+
+def bind(lib, name, result, *args):
+    method = getattr(lib, name)
+    method.restype = result
+    method.argtypes = args
+    return method
 
 
 class Screen:
-    """Both panels of the handheld (BananaOS SDL, side by side 2 x 1024 x 768): text, progress bar, button."""
     def __init__(self):
-        os.environ['SDL_VIDEODRIVER'] = 'dummy'; os.environ['SDL_BANANA_PANELS'] = 'side'
-        s = c.CDLL('libSDL2-2.0.so.0'); t = c.CDLL('libSDL2_ttf-2.0.so.0'); P, I = c.c_void_p, c.c_int
-        def api(lib, name, res, *args):
-            f = getattr(lib, name); f.restype = res; f.argtypes = list(args); return f
-        class Color(c.Structure): _fields_ = [('r', c.c_uint8), ('g', c.c_uint8), ('b', c.c_uint8), ('a', c.c_uint8)]
-        class Rect(c.Structure): _fields_ = [('x', I), ('y', I), ('w', I), ('h', I)]
-        self.C, self.R = Color, Rect
-        self.color = api(s, 'SDL_SetRenderDrawColor', I, P, c.c_uint8, c.c_uint8, c.c_uint8, c.c_uint8)
-        self.clear = api(s, 'SDL_RenderClear', I, P); self.present = api(s, 'SDL_RenderPresent', None, P)
-        self.fill = api(s, 'SDL_RenderFillRect', I, P, c.POINTER(Rect)); self.poll = api(s, 'SDL_PollEvent', I, P)
-        self.text = api(t, 'TTF_RenderUTF8_Blended', P, P, c.c_char_p, Color)
-        self.tex = api(s, 'SDL_CreateTextureFromSurface', P, P, P); self.free = api(s, 'SDL_FreeSurface', None, P)
-        self.dtex = api(s, 'SDL_DestroyTexture', None, P)
-        self.query = api(s, 'SDL_QueryTexture', I, P, P, P, c.POINTER(I), c.POINTER(I))
-        self.copy = api(s, 'SDL_RenderCopy', I, P, P, P, c.POINTER(Rect))
-        self.quit_fns = (api(s, 'SDL_Quit', None), api(t, 'TTF_Quit', None))
-        if api(s, 'SDL_Init', I, c.c_uint32)(0x20) or api(t, 'TTF_Init', I)(): raise RuntimeError('SDL init failed')
-        win = api(s, 'SDL_CreateWindow', P, c.c_char_p, I, I, I, I, c.c_uint32)(b'EasyPSP Installer', 0, 0, 2048, 768, 1)
-        mk = api(s, 'SDL_CreateRenderer', P, P, I, c.c_uint32)
-        self.r = mk(win, -1, 1) or mk(win, -1, 0)
-        open_font = api(t, 'TTF_OpenFont', P, c.c_char_p, I)
-        self.big = open_font(b'/usr/share/banana/banana/fonts/Inter-Regular.ttf', 40)
-        self.font = open_font(b'/usr/share/banana/banana/fonts/Inter-Regular.ttf', 27)
-        if not (self.r and self.big and self.font): raise RuntimeError('screen not available')
+        os.environ.update(SDL_VIDEODRIVER='dummy', SDL_BANANA_PANELS='side')
+        sdl = c.CDLL('libSDL2-2.0.so.0')
+        ttf = c.CDLL('libSDL2_ttf-2.0.so.0')
+        ptr, integer = c.c_void_p, c.c_int
+        self.quit = bind(sdl, 'SDL_Quit', None)
+        self.quit_ttf = bind(ttf, 'TTF_Quit', None)
+        if bind(sdl, 'SDL_Init', integer, c.c_uint32)(0x20):
+            raise RuntimeError('SDL video initialization failed')
+        if bind(ttf, 'TTF_Init', integer)():
+            self.quit()
+            raise RuntimeError('SDL font initialization failed')
         try:
-            self.fd = os.open('/dev/input/js0', os.O_RDONLY | os.O_NONBLOCK)
-            while select.select([self.fd], [], [], 0)[0]: os.read(self.fd, 4096)
-        except OSError: self.fd = None
+            mode = DisplayMode()
+            desktop_mode = bind(sdl, 'SDL_GetDesktopDisplayMode', integer, integer, c.POINTER(DisplayMode))
+            if desktop_mode(0, c.byref(mode)) or mode.w <= 0 or mode.h <= 0:
+                raise RuntimeError('Could not read the display size')
+            print(f'Installer display: {mode.w}x{mode.h}', flush=True)
+            self.panel_width = mode.w // 2 if mode.w >= mode.h * 2 else mode.w
+            self.offsets = (0, self.panel_width) if self.panel_width < mode.w else (0,)
+            self.scale = min(self.panel_width / 1024, mode.h / 768)
+            create_window = bind(sdl, 'SDL_CreateWindow', ptr, c.c_char_p, integer, integer, integer, integer, c.c_uint32)
+            window = create_window(b'EasyPSP Test Installer', 0, 0, mode.w, mode.h, 1)
+            create_renderer = bind(sdl, 'SDL_CreateRenderer', ptr, ptr, integer, c.c_uint32)
+            self.renderer = (create_renderer(window, -1, 1) or create_renderer(window, -1, 0)) if window else None
+            open_font = bind(ttf, 'TTF_OpenFont', ptr, c.c_char_p, integer)
+            font_path = b'/usr/share/banana/banana/fonts/Inter-Regular.ttf'
+            self.title_font = open_font(font_path, self.px(40))
+            self.font = open_font(font_path, self.px(27))
+            if not (self.renderer and self.title_font and self.font):
+                raise RuntimeError('Could not open the installer screen or fonts')
+        except Exception:
+            self.close()
+            raise
 
-    def _line(self, font, s, x, y, rgb):
-        surf = self.text(font, s.encode('utf-8'), self.C(*rgb, 255))
-        if not surf: return
-        tex = self.tex(self.r, surf); self.free(surf)
-        w, h = c.c_int(), c.c_int(); self.query(tex, None, None, c.byref(w), c.byref(h))
-        self.copy(self.r, tex, None, c.byref(self.R(x, y, min(w.value, 930), h.value))); self.dtex(tex)
+        self.color = bind(sdl, 'SDL_SetRenderDrawColor', integer, ptr, c.c_uint8, c.c_uint8, c.c_uint8, c.c_uint8)
+        self.clear = bind(sdl, 'SDL_RenderClear', integer, ptr)
+        self.present = bind(sdl, 'SDL_RenderPresent', None, ptr)
+        self.fill = bind(sdl, 'SDL_RenderFillRect', integer, ptr, c.POINTER(Rect))
+        self.poll = bind(sdl, 'SDL_PollEvent', integer, ptr)
+        self.render_text = bind(ttf, 'TTF_RenderUTF8_Blended', ptr, ptr, c.c_char_p, Color)
+        self.make_texture = bind(sdl, 'SDL_CreateTextureFromSurface', ptr, ptr, ptr)
+        self.free_surface = bind(sdl, 'SDL_FreeSurface', None, ptr)
+        self.free_texture = bind(sdl, 'SDL_DestroyTexture', None, ptr)
+        self.query = bind(sdl, 'SDL_QueryTexture', integer, ptr, ptr, ptr, c.POINTER(integer), c.POINTER(integer))
+        self.copy = bind(sdl, 'SDL_RenderCopy', integer, ptr, ptr, ptr, c.POINTER(Rect))
+
+    def px(self, units):
+        return round(units * self.scale)
+
+    def text(self, font, line, x, y, color):
+        surface = self.render_text(font, line.encode(), Color(*color, 255))
+        if not surface:
+            return
+        texture = self.make_texture(self.renderer, surface)
+        self.free_surface(surface)
+        if not texture:
+            return
+        width, height = c.c_int(), c.c_int()
+        if not self.query(texture, None, None, c.byref(width), c.byref(height)) and width.value:
+            fit = min(1.0, self.px(920) / width.value)
+            dest = Rect(x, self.px(y), round(width.value * fit), round(height.value * fit))
+            self.copy(self.renderer, texture, None, c.byref(dest))
+        self.free_texture(texture)
 
     def draw(self, title, lines, progress=None, footer=''):
-        self.color(self.r, *BG, 255); self.clear(self.r)
-        tick = int(time.monotonic() * 8)
-        for x in (48, 1072):
-            self._line(self.big, title, x, 60, GREEN)
-            for i, l in enumerate(lines): self._line(self.font, l, x, 160 + i * 44, TEXT)
-            if progress is not None:      # bar 0..1, or None-busy animation (a moving green block)
-                self.color(self.r, 40, 55, 75, 255); self.fill(self.r, c.byref(self.R(x, 420, 900, 26)))
-                self.color(self.r, *GREEN, 255)
-                if progress >= 0: self.fill(self.r, c.byref(self.R(x, 420, int(900 * min(progress, 1)), 26)))
-                else: self.fill(self.r, c.byref(self.R(x + (tick * 30) % 760, 420, 140, 26)))
-                for k in range(3):            # three dots that light up one after another
-                    on = (tick // 2) % 3 == k
-                    self.color(self.r, *(GREEN if on else (40, 55, 75)), 255)
-                    self.fill(self.r, c.byref(self.R(x + 420 + k * 34, 490, 18, 18)))
-            if footer: self._line(self.font, footer, x, 700, DIM)
-        self.present(self.r)
-        ev = c.create_string_buffer(64)
-        while self.poll(ev): pass
-
-    def wait_button(self):
-        while self.fd is not None:
-            if select.select([self.fd], [], [], .1)[0]:
-                data = os.read(self.fd, 4096)
-                for off in range(0, len(data) - 7, 8):
-                    _, value, kind, _n = struct.unpack_from('IhBB', data, off)
-                    if kind == 1 and value == 1: return
-        time.sleep(5)
+        self.color(self.renderer, 14, 22, 35, 255)
+        self.clear(self.renderer)
+        for offset in self.offsets:
+            x = offset + self.px(48)
+            self.text(self.title_font, title, x, 60, (90, 200, 90))
+            for index, line in enumerate(lines):
+                self.text(self.font, line, x, 160 + index * 44, (230, 235, 243))
+            if progress is not None:
+                self.color(self.renderer, 40, 55, 75, 255)
+                self.fill(self.renderer, c.byref(Rect(x, self.px(420), self.px(900), self.px(26))))
+                self.color(self.renderer, 90, 200, 90, 255)
+                if progress >= 0:
+                    left, width = 0, 900 * min(progress, 1)
+                else:
+                    left, width = int(time.monotonic() * 240) % 760, 140
+                self.fill(self.renderer, c.byref(Rect(x + self.px(left), self.px(420), self.px(width), self.px(26))))
+            if footer:
+                self.text(self.font, footer, x, 700, (150, 170, 190))
+        self.present(self.renderer)
+        event = c.create_string_buffer(64)
+        while self.poll(event):
+            pass
 
     def close(self):
-        for f in self.quit_fns: f()
+        self.quit_ttf()
+        self.quit()
+
+
+def wait_button():
+    try:
+        fd = os.open('/dev/input/js0', os.O_RDONLY | os.O_NONBLOCK)
+    except OSError:
+        time.sleep(8)
+        return
+    try:
+        while select.select([fd], [], [], 0)[0] and os.read(fd, 4096):
+            pass
+        while select.select([fd], [], [], 120)[0]:
+            data = os.read(fd, 4096)
+            if not data or any(kind == 1 and value == 1 for _, value, kind, _ in struct.iter_unpack('<IhBB', data)):
+                break
+    finally:
+        os.close(fd)
 
 
 try: scr = Screen()
@@ -101,9 +159,13 @@ def work():
     try:
         rel = json.loads(urllib.request.urlopen(urllib.request.Request(
             'https://api.github.com/repos/artmanul7/easypsp/releases/latest', headers=UA), timeout=20).read())
-        tag = rel['tag_name'].lstrip('v')
+        tag = rel['tag_name'].removeprefix('v')
+        if not re.fullmatch(r'\d+\.\d+\.\d+', tag):
+            raise RuntimeError('Unexpected stable EasyPSP version: ' + tag)
         assets = {a['name']: (a['browser_download_url'], a.get('size', 0)) for a in rel['assets']}
-        name = next(n for n in assets if n.startswith('easypsp-') and n.endswith('.tar.gz'))
+        name = f'easypsp-{tag}-bananaos-aarch64.tar.gz'
+        if name not in assets or name + '.sha256' not in assets:
+            raise RuntimeError('Release ' + tag + ' is missing the EasyPSP package or checksum.')
         state['title'] = 'Installing EasyPSP ' + tag
         url, size = assets[name]
         with urllib.request.urlopen(urllib.request.Request(url, headers=UA), timeout=60) as r, open(W / name, 'wb') as f:
@@ -125,7 +187,7 @@ def work():
         shutil.rmtree(W / 'pkg', ignore_errors=True)
         with tarfile.open(W / name) as t: t.extractall(W / 'pkg', filter='data')
         state['lines'] = ['Checking this system and installing...']
-        tool = next((W / 'pkg' / 'runtime').iterdir()) / 'easypsp_update.py'
+        tool = W / 'pkg' / 'runtime' / tag / 'easypsp_update.py'
         out = subprocess.run([sys.executable, str(tool), '--setup', str(W / 'pkg')], capture_output=True, text=True,
                              env={**os.environ, 'EASYPSP_ROOT': str(R)})
         print(out.stdout, out.stderr, flush=True)
@@ -148,8 +210,13 @@ while not state['done']:
     show(); time.sleep(.1)
 if scr:
     scr.draw(state['title'], state['lines'], None, 'Press any button to return to Apps')
-    scr.wait_button(); scr.close()
+    try:
+        wait_button()
+    finally:
+        scr.close()
 if state['error'] is None:
     shutil.rmtree(W, ignore_errors=True)
     SELF.unlink(missing_ok=True)        # the installer is not needed any more
+else:
+    sys.exit(1)
 PYEOF

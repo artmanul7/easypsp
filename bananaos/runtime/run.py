@@ -22,28 +22,7 @@ BL = Path('/sys/class/backlight')
 
 # RG DS Plus (SDL mapping retrogame_joypad): b0 bottom=Cross, b1 right=Circle, b2 top=Triangle, b3 left=Square,
 # Select=196, Start=197, L=193, R=192, F (guide)=4. Combos: Select+F exit, Select+Up/Down brightness, F = menu.
-DEFAULT_CONTROLS = """[ControlMapping]
-Up = 10-19
-Down = 10-20
-Left = 10-21
-Right = 10-22
-Circle = 10-190
-Cross = 10-189
-Square = 10-188
-Triangle = 10-191
-Start = 10-197
-Select = 10-196
-L = 10-193
-R = 10-192
-An.Up = 10-4003
-An.Down = 10-4002
-An.Left = 10-4001
-An.Right = 10-4000
-Pause = 10-4
-Exit App = 10-196:10-4
-EasyPSP Brightness Up = 10-196:10-19
-EasyPSP Brightness Down = 10-196:10-20
-"""
+FACTORY_CONTROLS = HERE / "factory-controls.ini"
 
 DEFAULT_INI = """[General]
 CurrentDirectory = /data/roms/psp
@@ -78,13 +57,28 @@ def seed(log):
     INI.parent.mkdir(parents=True, exist_ok=True)
     if not INI.exists():
         INI.write_text(DEFAULT_INI); log('seeded ppsspp.ini')
-    marker = USER / '.controls-0.0.1'
-    if not marker.exists():   # once: RG DS Plus buttons and EasyPSP combos (later user changes are kept)
-        if CONTROLS.exists():
-            try: CONTROLS.replace(CONTROLS.with_name('controls.ini.before-easypsp'))
-            except OSError: pass
-        CONTROLS.write_text(DEFAULT_CONTROLS)
-        marker.write_text('1\n'); log('wrote default controls.ini')
+    if not CONTROLS.exists():
+        CONTROLS.write_bytes(FACTORY_CONTROLS.read_bytes())
+        log('wrote EasyPSP controls.ini')
+
+
+def compact_ui():
+    try:
+        model = Path('/proc/device-tree/model').read_bytes().decode(errors='replace').strip('\0\r\n ').casefold()
+    except OSError:
+        model = ''
+    if model.endswith('rg ds plus'):
+        return False
+    if model.endswith('rg ds'):
+        return True
+    for path in Path('/sys/class/drm').glob('card*-DSI-*/modes'):
+        try:
+            modes = path.read_text().splitlines()
+            if '640x480' in modes and '1024x768' not in modes:
+                return True
+        except OSError:
+            continue
+    return False
 
 
 class Panels:
@@ -184,6 +178,11 @@ def main():
             'EASYPSP_RESTART_CODE': str(RESTART),
         })
         env.pop('SDL_BANANA_PANELS', None)
+        env.pop('EASYPSP_COMPACT_UI', None)
+        if compact_ui():
+            env['EASYPSP_COMPACT_UI'] = '1'
+        env['EASYPSP_FACTORY_CONTROLS'] = str(FACTORY_CONTROLS)
+        log('EasyPSP menu default: ' + ('-5 (RG DS)' if 'EASYPSP_COMPACT_UI' in env else 'standard'))
         args = [str(HERE / 'PPSSPPSDL'), '--fullscreen'] + sys.argv[1:]
         for _ in range(5):   # PPSSPP asks for a restart (GPU backend, screen) -> fresh process
             panels = Panels(log)

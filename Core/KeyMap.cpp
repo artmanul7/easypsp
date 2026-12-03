@@ -16,6 +16,7 @@
 // https://github.com/hrydgard/ppsspp and http://www.ppsspp.org/.
 
 #include <algorithm>
+#include <cstdlib>
 #include <set>
 #include <unordered_map>
 #include <mutex>
@@ -778,10 +779,20 @@ void SetInputMapping(int btn, const MultiInputMapping &key, bool replace) {
 	}
 }
 
+static void ApplyControlMappings(IniFile &file);
+
 void RestoreDefault() {
 	std::lock_guard<std::recursive_mutex> guard(g_controllerMapLock);
 	g_controllerMap.clear();
 	g_controllerMapGeneration++;
+
+	if (const char *path = std::getenv("EASYPSP_FACTORY_CONTROLS")) {
+		IniFile factory;
+		if (factory.Load(Path(path)) && factory.HasSection("ControlMapping")) {
+			ApplyControlMappings(factory);
+			return;
+		}
+	}
 
 	if (IsVREnabled()) {
 		SetDefaultKeyMap(DEFAULT_MAPPING_VR_HEADSET, false);
@@ -818,12 +829,14 @@ void RestoreDefault() {
 
 // TODO: Make the ini format nicer.
 void LoadFromIni(IniFile &file) {
-	RestoreDefault();
-	if (!file.HasSection("ControlMapping")) {
-		return;
-	}
-
 	std::lock_guard<std::recursive_mutex> guard(g_controllerMapLock);
+	RestoreDefault();
+	if (file.HasSection("ControlMapping")) {
+		ApplyControlMappings(file);
+	}
+}
+
+static void ApplyControlMappings(IniFile &file) {
 
 	Section *controls = file.GetOrCreateSection("ControlMapping");
 	for (size_t i = 0; i < ARRAY_SIZE(psp_button_names); i++) {

@@ -5,7 +5,7 @@
 <p align="center"><b>A ready-to-play PPSSPP for BananaOS: the right GPU driver, Vulkan, both screens, handheld controls, one-file install.</b></p>
 
 EasyPSP is a ready build of the [PPSSPP](https://github.com/hrydgard/ppsspp) emulator (v1.20.4) for BananaOS on the
-Anbernic RG DS Plus (Rockchip RK3568, Mali G52 GPU). BananaOS has no PSP emulator of its own; EasyPSP adds one with a
+Anbernic RG DS and RG DS Plus (Rockchip RK3568, Mali G52 GPU). BananaOS has no PSP emulator of its own; EasyPSP adds one with a
 single file and everything already set up: the fast Mali Vulkan driver instead of the slower open Panfrost driver,
 the picture on the screen you choose, the buttons of the handheld mapped, brightness and quit on button combos,
 updates from inside the emulator. Like its sibling [EasyCast](https://github.com/artmanul7/easycast) (Dreamcast), it
@@ -14,7 +14,7 @@ system's Panfrost driver back when you quit.
 
 ## This is only the start
 
-Version 0.0.1 is the **stock PPSSPP emulator** with the handheld parts around it. **The emulator itself is not optimized
+EasyPSP uses the **stock PPSSPP emulator** with the handheld parts around it. **The emulator itself is not optimized
 yet**: no work on the CPU (JIT), the GPU path or the sound for this chip has been done so far.
 
 The plan, as it went with EasyCast (Dreamcast from about 25 to 58-60 FPS on the same handheld):
@@ -77,12 +77,13 @@ These numbers are stock PPSSPP speed on this handheld with the Mali Vulkan drive
 ## Compatibility
 
 EasyPSP needs a handheld with the **Rockchip RK3566 or RK3568** chip (four Cortex-A55 cores, Mali-G52 GPU), 64-bit
-Linux, and a GPU kernel module built for the kernel of the system. Only one device and one system are tested.
+Linux, and a GPU kernel module built for the kernel of the system. The RG DS and RG DS Plus use the same release package.
 
 | Status | What |
 |---|---|
 | ✅ Tested | Anbernic RG DS Plus (RK3568, two screens) on BananaOS 0.5.3.4 (kernel 7.2.7-banana) |
-| ⚠️ Same chip, untested | RG DS, RG353 series, RG503, RG ARC, Powkiddy RGB30 / RK2023 / RGB10 Max 3 / RGB20SX / X55, Miyoo Flip, MiniLoong Pocket One (see the [EasyCast list](https://github.com/artmanul7/easycast#handhelds-with-the-same-chip-might-work)) |
+| ✅ Community tested | Anbernic RG DS on BananaOS 0.6.0 with the 0.0.2 test build. The menu scale and default controls were verified by Zinless. |
+| ⚠️ Same chip, untested | RG353 series, RG503, RG ARC, Powkiddy RGB30 / RK2023 / RGB10 Max 3 / RGB20SX / X55, Miyoo Flip, MiniLoong Pocket One (see the [EasyCast list](https://github.com/artmanul7/easycast#handhelds-with-the-same-chip-might-work)) |
 | ⚠️ One screen | untested |
 | ❌ Different chip | RK3326, RK3399, RK3588, Allwinner, Snapdragon, MediaTek: another GPU, the bundled driver does not fit |
 
@@ -91,7 +92,7 @@ The installer and the launcher check one hard rule: the GPU module must be built
 
 ## Requirements
 
-- BananaOS with kernel 7.2.7-banana on an RK3566/RK3568 handheld (tested only on the RG DS Plus), Wi-Fi for installing and updates
+- BananaOS with kernel 7.2.7-banana on an RK3566/RK3568 handheld, Wi-Fi for installing and updates
 - About 150 MB free on the card
 - PSP games as `.iso`, `.cso` or `.chd` in `/data/roms/psp`
 
@@ -111,6 +112,8 @@ The installer and the launcher check one hard rule: the GPU module must be built
    and the kernel, installs to `/data/banana/easypsp`, adds the **EasyPSP** tile and removes itself.
 4. Put your games into `/data/roms/psp`.
 
+BananaOS 0.6.0 also offers EasyPSP in the Store on the RG DS Plus. On the regular RG DS, use the installer above while the Store entry is limited to the Plus.
+
 ## Update
 
 Settings → System → EasyPSP → **Check for updates** → **Install the new version** → **Restart EasyPSP**.
@@ -122,7 +125,7 @@ until the next update.
 
 Delete the folder `/data/banana/easypsp` and the tile `/data/store/tiles/EasyPSP.sh`.
 
-## Controls (RG DS Plus)
+## Controls (RG DS and RG DS Plus)
 
 | Buttons | Action |
 |---|---|
@@ -132,7 +135,7 @@ Delete the folder `/data/banana/easypsp` and the tile `/data/store/tiles/EasyPSP
 | Select + Menu | Quit |
 | Select + Up / Down | Screen brightness |
 
-Change anything in Settings → Controls → Control mapping.
+Change mappings in **Settings → Controls → Control Mapping**. **Restore defaults** restores the EasyPSP handheld layout. The controls guide appears once at first launch and is always available in **Settings → System**.
 
 ## Sources and licences
 
@@ -156,7 +159,7 @@ ARM64, Cortex-A55, BananaOS, retro handheld.
 
 ### По-русски
 
-EasyPSP это готовый PPSSPP для BananaOS на Anbernic RG DS Plus: с подходящим видеодрайвером (Mali Vulkan вместо
+EasyPSP это готовый PPSSPP для BananaOS на Anbernic RG DS и RG DS Plus: с подходящим видеодрайвером (Mali Vulkan вместо
 Panfrost), выводом на выбранный экран, кнопками приставки, яркостью и обновлениями. Это только начало: сам эмулятор
 пока не оптимизировался. В планах найти горячие места на реальных играх и ускорить их, как было с EasyCast. **Установка:** подключите Wi-Fi,
 скачайте `Install-EasyPSP.sh`, положите в папку Apps (`/data/store/tiles`) и запустите его из Apps. Игры кладите в

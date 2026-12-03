@@ -41,6 +41,7 @@
 #include "UI/BackgroundAudio.h"
 #include "UI/EmuScreen.h"
 #include "UI/MainScreen.h"
+#include "UI/EasypspControlsHelp.h"
 #include "UI/EasypspUpdate.h"   // EASYPSP_UPD_MAININC
 #include "UI/GameScreen.h"
 #include "UI/GameInfoCache.h"
@@ -585,6 +586,16 @@ void MainScreen::sendMessage(UIMessage message, const char *value) {
 void MainScreen::update() {
 	UIScreen::update();
 	UpdateUIState(UISTATE_MENU);
+
+	// The Settings copy remains available after the first-run popup is dismissed.
+	static bool controlsHelpChecked = false;
+	if (!controlsHelpChecked && screenManager()->topScreen() == this) {
+		controlsHelpChecked = true;
+		const Path seenFile = GetSysDirectory(DIRECTORY_SYSTEM) / ".easypsp-controls-seen";
+		if (!File::Exists(seenFile)) {
+			screenManager()->push(new easypsp_controls_help::FirstRunPopup(seenFile));
+		}
+	}
 
 	if (searchChanged_) {
 		for (auto browser : gameBrowsers_) {

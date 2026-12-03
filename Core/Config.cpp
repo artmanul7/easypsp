@@ -208,6 +208,9 @@ static float DefaultUISaturation() {
 }
 
 static int DefaultUIScaleFactor() {
+	if (std::getenv("EASYPSP_COMPACT_UI")) {
+		return -5;
+	}
 #if PPSSPP_PLATFORM(WINDOWS) || PPSSPP_PLATFORM(LINUX) || PPSSPP_PLATFORM(MAC)
 	return -1;
 #else

@@ -49,8 +49,8 @@ def latest():
     rel = fetch_json(API)
     tag = rel.get('tag_name', '').lstrip('vV')
     assets = {a['name']: a['browser_download_url'] for a in rel.get('assets', [])}
-    tar = next((n for n in assets if n.endswith('.tar.gz') and n.startswith('easypsp-')), None)
-    if not tag or not tar or tar + '.sha256' not in assets:
+    tar = f'easypsp-{tag}-bananaos-aarch64.tar.gz'
+    if not tag or tar not in assets or tar + '.sha256' not in assets:
         raise RuntimeError('release ' + (tag or '?') + ' has no package')
     return tag, assets[tar], assets[tar + '.sha256'], tar
 

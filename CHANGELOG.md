@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.0.2
+
+- Support for the standard Anbernic RG DS on BananaOS.
+- The installer fits the 640×480 panels of the RG DS and the 1024×768 panels of the RG DS Plus.
+- The RG DS uses a smaller default menu scale (−5). The original RG DS Plus default and any manually selected UI scale are preserved.
+- Restore defaults applies the EasyPSP button layout, including Square, Triangle, L, and R. Updates preserve custom mappings and saves.
+- A controls guide appears once at first launch and stays available under Settings → System.
+
+Thanks to Zinless for reporting and testing the RG DS changes and to HANHITSI for checking the default controls on the RG DS Plus.
+
 ## 0.0.1
 
 First public version: PPSSPP 1.20.4 for the Anbernic RG DS Plus on BananaOS.

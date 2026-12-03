@@ -44,6 +44,7 @@
 #include "UI/EmuScreen.h"
 #include "UI/GameSettingsScreen.h"
 #include "UI/EasypspBright.h"   // EASYPSP_SET_INC
+#include "UI/EasypspControlsHelp.h"
 #include "UI/EasypspUpdate.h"   // EASYPSP_UPD_INC
 #include "UI/GameInfoCache.h"
 #include "UI/GamepadEmu.h"
@@ -1196,6 +1197,7 @@ void GameSettingsScreen::CreateSystemSettings(UI::ViewGroup *systemSettings) {
 
 	// EASYPSP_UPDATES
 	systemSettings->Add(new ItemHeader("EasyPSP " + easypsp_update::current()));
+	easypsp_controls_help::Add(systemSettings);
 	systemSettings->Add(new ChoiceWithCallbackValueDisplay("Updates", []() { return easypsp_update::status(); }))->OnClick.Add([](UI::EventParams &) {
 		easypsp_update::run("--check");
 	});
