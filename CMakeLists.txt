@@ -183,6 +183,16 @@ option(USING_X11_VULKAN "Set to OFF if target environment doesn't use X11 for Vu
 option(PPSSPP_NO_X11 "Set to ON if target environment has no X11 headers (SDL/EGL)" OFF)
 option(USE_WAYLAND_WSI "Enable or disable Wayland WSI support for Vulkan" ON)
 option(USE_VULKAN_DISPLAY_KHR "Enable or disable full screen display of Vulkan" ${USE_VULKAN_DISPLAY_KHR})
+option(EASYPSP_DRM "Enable RG DS/Plus Mali DRM presentation" OFF)
+if(EASYPSP_DRM)
+	if(NOT CMAKE_SYSTEM_NAME STREQUAL "Linux" OR NOT USE_VULKAN_DISPLAY_KHR)
+		message(FATAL_ERROR "EasyPSP DRM requires Linux and USE_VULKAN_DISPLAY_KHR")
+	endif()
+	set_source_files_properties(
+		SDL/SDLMain.cpp
+		PROPERTIES COMPILE_DEFINITIONS PPSSPP_EASYPSP_DRM)
+endif()
+
 # :: Frontends
 option(MOBILE_DEVICE "Set to ON when targeting a mobile device" ${MOBILE_DEVICE})
 option(HEADLESS "Set to OFF to not generate the PPSSPPHeadless target" ${HEADLESS})

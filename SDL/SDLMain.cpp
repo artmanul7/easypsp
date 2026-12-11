@@ -61,6 +61,7 @@ SDLJoystick *joystick = NULL;
 #include "Common/GPU/GraphicsContext.h"
 #include "Common/GPU/Vulkan/VulkanLoader.h"
 #include "Common/GPU/Vulkan/VulkanContext.h"
+#include "Common/GPU/Vulkan/EasypspDrmApi.h"
 #include "Common/GPU/Vulkan/VulkanGraphicsContext.h"
 #include "Common/TimeUtil.h"
 #include "Common/Input/InputState.h"
@@ -731,7 +732,17 @@ static void StopSDLAudioDevice() {
 	audioDev = 0;
 }
 
+// The SDL offscreen window is not the output surface in the Banana DRM path.
+static void EasyPSPOutputSize(int *w, int *h) {
+	if (EasypspDrm_Active())
+		EasypspDrm_Size(w, h);
+}
+
 static void UpdateScreenDPI(SDL_Window *window) {
+	if (EasypspDrm_Active()) {
+		g_DesktopDPI = 1.0f;
+		return;
+	}
 	// SDL3's window display scale already accounts for the display's content
 	// scale and the window's pixel density, so we don't need to (incorrectly)
 	// derive it ourselves from the ratio of pixel size to window size.
@@ -1559,6 +1570,13 @@ static bool ProcessGameWindowEvent(const SDL_Event &event) {
 }
 
 static void ProcessSDLEvent(SDL_Window *window, const SDL_Event &event, InputStateTracker *inputTracker) {
+	// Mapped controller events are device events, not window input. With
+	// offscreen DRM presentation no SDL window owns them, including in the pause UI.
+	if (EasypspDrm_Active() && joystick &&
+	    (event.type == SDL_EVENT_GAMEPAD_BUTTON_DOWN || event.type == SDL_EVENT_GAMEPAD_BUTTON_UP)) {
+		joystick->ProcessInput(event);
+		return;
+	}
 	if (ProcessGameWindowEvent(event)) {
 		return;
 	}
@@ -1601,8 +1619,9 @@ static void ProcessSDLEvent(SDL_Window *window, const SDL_Event &event, InputSta
 	case SDL_EVENT_WINDOW_PIXEL_SIZE_CHANGED:
 		{
 			INFO_LOG(Log::UI, "SDL_EVENT_WINDOW_PIXEL_SIZE_CHANGED: %d x %d", event.window.data1, event.window.data2);
-			const int new_width = event.window.data1;
-			const int new_height = event.window.data2;
+			int new_width = event.window.data1;
+			int new_height = event.window.data2;
+			EasyPSPOutputSize(&new_width, &new_height);
 
 			Native_NotifyWindowHidden(false);
 
@@ -1638,6 +1657,7 @@ static void ProcessSDLEvent(SDL_Window *window, const SDL_Event &event, InputSta
 			int pixelWidth = 0;
 			int pixelHeight = 0;
 			SDL_GetWindowSizeInPixels(window, &pixelWidth, &pixelHeight);
+			EasyPSPOutputSize(&pixelWidth, &pixelHeight);
 			System_RunOnMainThread([pixelWidth, pixelHeight]() {
 				Native_UpdateScreenScale(pixelWidth, pixelHeight, UIScaleFactorToMultiplier(g_Config.iUIScaleFactor));
 			});
@@ -1682,7 +1702,8 @@ static void ProcessSDLEvent(SDL_Window *window, const SDL_Event &event, InputSta
 
 	case SDL_EVENT_WINDOW_MINIMIZED:
 	case SDL_EVENT_WINDOW_HIDDEN:
-			Native_NotifyWindowHidden(true);
+			if (!EasypspDrm_Active())
+				Native_NotifyWindowHidden(true);
 			break;
 	case SDL_EVENT_WINDOW_EXPOSED:
 	case SDL_EVENT_WINDOW_SHOWN:
@@ -2160,6 +2181,12 @@ int main(int argc, char *argv[]) {
 	NativeGetAppInfo(&app_name, &app_name_nice, &landscape, &version);
 
 	bool joystick_enabled = true;
+	// SDL3 only handles window state, input and audio here; the physical panel is
+	// presented by EasyPSP's DRM bridge rather than SDL opening DRM master.
+	if (EasypspDrm_Wanted()) {
+		SDL_SetHintWithPriority(SDL_HINT_VIDEO_DRIVER, "offscreen", SDL_HINT_OVERRIDE);
+		SDL_SetHint(SDL_HINT_JOYSTICK_ALLOW_BACKGROUND_EVENTS, "1");
+	}
 	if (!SDL_Init(SDL_INIT_VIDEO | SDL_INIT_JOYSTICK | SDL_INIT_GAMEPAD | SDL_INIT_AUDIO)) {
 		fprintf(stderr, "Failed to initialize SDL with joystick support. Retrying without.\n");
 		joystick_enabled = false;
@@ -2212,7 +2239,7 @@ int main(int argc, char *argv[]) {
 	}
 	g_DesktopWidth = displayMode->w;
 	g_DesktopHeight = displayMode->h;
-	g_RefreshRate = displayMode->refresh_rate;
+	g_RefreshRate = displayMode->refresh_rate > 0.0f ? displayMode->refresh_rate : 60.0f;
 	SDL_free(displayIDs);
 
 	// TODO: Should only call this if we actually intend to use OpenGL.
@@ -2382,6 +2409,9 @@ int main(int argc, char *argv[]) {
 			// Use a local copy of mode: this flag combination is Vulkan-specific, and if we fall back to
 			// OpenGL below, we don't want SDL_WINDOW_VULKAN to stick around and get OR'd in there too.
 			Uint32 vulkanMode = mode | SDL_WINDOW_VULKAN | SDL_WINDOW_HIDDEN;
+			const bool easypspDrm = EasypspDrm_Wanted();
+			if (easypspDrm)
+				vulkanMode &= ~SDL_WINDOW_VULKAN;
 			window = SDL_CreateWindow("Initializing graphics...", w, h, (SDL_WindowFlags)vulkanMode);
 			if (!window) {
 				if (errorMessage) {
@@ -2394,7 +2424,13 @@ int main(int argc, char *argv[]) {
 			}
 
 			// Overwrite the surface init params with what we need for Vulkan..
-			if (!DetermineVulkanWindowSystem(window, &windowDesc, errorMessage)) {
+			if (easypspDrm) {
+				if (!EasypspDrm_Open(g_Config.iEasypspScreen)) {
+					*errorMessage = "EasyPSP DRM panel unavailable";
+					return false;
+				}
+				windowDesc.winsys = WINDOWSYSTEM_DISPLAY;
+			} else if (!DetermineVulkanWindowSystem(window, &windowDesc, errorMessage)) {
 				return false;
 			}
 			// NOTE : This should match the lines below in the Vulkan case.
@@ -2403,6 +2439,7 @@ int main(int argc, char *argv[]) {
 
 		if (!ctx->InitAPI(nullptr, &g_Config.sVulkanDevice, errorMessage)) {
 			fprintf(stderr, "Graphics initialization failed: %s\n", errorMessage->c_str());
+			EasypspDrm_Close();
 			return false;
 		}
 
@@ -2412,7 +2449,8 @@ int main(int argc, char *argv[]) {
 			VulkanContext *vkctx = (VulkanContext *)vkgfxctx->GetAPIContext();
 			vkctx->SetCbGetDrawSize([window]() {
 				int w=1,h=1;
-				SDL_GetWindowSizeInPixels(window, &w, &h);
+				if (EasypspDrm_Active()) EasypspDrm_Size(&w, &h);
+				else SDL_GetWindowSizeInPixels(window, &w, &h);
 				return VkExtent2D {(uint32_t)w, (uint32_t)h};
 			});
 		}
@@ -2426,6 +2464,12 @@ int main(int argc, char *argv[]) {
 		return true;
 	};
 
+	// PPSSPP's desktop crash marker may choose OpenGL on the next run, but
+	// offscreen + the EasyPSP DRM bridge only has a Vulkan presentation path.
+	if (EasypspDrm_Wanted()) {
+		g_Config.iGPUBackend = (int)GPUBackend::VULKAN;
+		fallbackGPUBackend = -1;
+	}
 	GraphicsContext *graphicsContext = nullptr;
 	std::string error_message;
 	if (!initializeBackend((GPUBackend)g_Config.iGPUBackend, &graphicsContext, &error_message)) {
@@ -2484,6 +2528,18 @@ int main(int argc, char *argv[]) {
 	// otherwise the first frames can render with dp_xres/dp_yres still at their defaults.
 	int initialPixelWidth = 0, initialPixelHeight = 0;
 	SDL_GetWindowSizeInPixels(window, &initialPixelWidth, &initialPixelHeight);
+	if (EasypspDrm_Active()) {
+		const int sdlWidth = initialPixelWidth, sdlHeight = initialPixelHeight;
+		// SDL offscreen supplies a fake desktop mode and no refresh rate.
+		// PPSSPP's FIFO fast-forward divides by the real scanout rate.
+		const float drmRefresh = EasypspDrm_RefreshRate();
+		if (drmRefresh > 0.0f)
+			g_RefreshRate = drmRefresh;
+		fprintf(stderr, "EASYPSP_DRM refresh=%.2f Hz (SDL reported %.2f Hz)\n", g_RefreshRate, displayMode->refresh_rate);
+		EasyPSPOutputSize(&initialPixelWidth, &initialPixelHeight);
+		fprintf(stderr, "EASYPSP_DRM viewport=%dx%d (SDL offscreen was %dx%d)\n",
+			initialPixelWidth, initialPixelHeight, sdlWidth, sdlHeight);
+	}
 	Native_UpdateScreenScale(initialPixelWidth, initialPixelHeight, UIScaleFactorToMultiplier(g_Config.iUIScaleFactor));
 
 	SDL_SetWindowTitle(window, (app_name_nice + " " + PPSSPP_GIT_VERSION).c_str());
@@ -2603,13 +2659,14 @@ int main(int argc, char *argv[]) {
 		// input events, and so on. The spawned main thread runs emulation and rendering.
 		while (true) {
 			SDL_Event event;
-			if (SDL_WaitEventTimeout(&event, 100)) {
+			if (SDL_WaitEventTimeout(&event, 16)) {
+				int polled = 0;
 				do {
 					ProcessSDLEvent(window, event, &inputTracker);
 
 					if (g_QuitRequested || g_RestartRequested)
 						break;
-				} while (SDL_PollEvent(&event));
+				} while (++polled < 128 && SDL_PollEvent(&event));
 			}
 
 			if (g_QuitRequested || g_RestartRequested)
@@ -2691,6 +2748,7 @@ int main(int argc, char *argv[]) {
 	// Destroys Draw, which is used in NativeShutdown to shutdown.
 	graphicsContext->ShutdownSurface();
 	graphicsContext->ShutdownAPI();
+	EasypspDrm_Close();
 	delete graphicsContext;
 
 	NativeShutdown();
@@ -2717,6 +2775,9 @@ int main(int argc, char *argv[]) {
 
 	// If a restart was requested (and supported on this platform), respawn the executable.
 	if (g_RestartRequested) {
+		if (const char *code = getenv("EASYPSP_RESTART_CODE"))
+			return atoi(code);
+
 #if PPSSPP_PLATFORM(MAC)
 		RestartMacApp();
 #elif PPSSPP_PLATFORM(LINUX)

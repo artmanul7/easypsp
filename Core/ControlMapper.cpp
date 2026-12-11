@@ -377,7 +377,7 @@ static bool IsSwappableVKey(uint32_t vkey) {
 }
 
 void ControlMapper::SwapMappingIfEnabled(uint32_t *vkey) {
-	if (swapAxes_ || IsVirtKeyOn(VIRTKEY_AXIS_SWAP_HOLD)) {
+	if ((swapAxes_ != g_Config.bEasypspSwapDpadStick) || IsVirtKeyOn(VIRTKEY_AXIS_SWAP_HOLD)) {   // EASYPSP_SWAP
 		switch (*vkey) {
 		case CTRL_UP: *vkey = VIRTKEY_AXIS_Y_MAX; break;
 		case VIRTKEY_AXIS_Y_MAX: *vkey = CTRL_UP; break;

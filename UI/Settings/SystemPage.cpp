@@ -48,6 +48,8 @@
 #include "Core/Util/PSARUnpack.h"
 #include "UI/Background.h"
 #include "UI/FirmwareScreen.h"
+#include "UI/EasypspControlsHelp.h"
+#include "UI/EasypspUpdate.h"
 #include "UI/GameBootAnimation.h"
 #include "UI/ImposeHome.h"
 #include "UI/GameSettingsScreen.h"
@@ -252,6 +254,22 @@ void BuildSystemSettings(SettingsPage *page, SystemPageState *state) {
 	page->Choice({I18NCat::SYSTEM, "PSP firmware (XMB)"}).OpensScreen().OnClick([host](UI::EventParams &) {
 		host->PageScreenManager()->push(new FirmwareScreen(host->PageGamePath()));
 	}).Image(ImageID("I_XMB"));
+
+	if (easypsp_update::tool()) {
+		page->Header("EasyPSP");
+		page->Info("Version", easypsp_update::current());
+		page->Custom("Handheld controls", [](UI::ViewGroup *parent) -> UI::View * {
+			auto *help = new UI::LinearLayout(ORIENT_VERTICAL);
+			easypsp_controls_help::Add(help);
+			return parent->Add(help);
+		});
+		page->Choice("Check for updates").EnabledFunc([] { return !easypsp_update::state().busy; })
+			.OnClick([](UI::EventParams &) { easypsp_update::run("--check"); });
+		page->Choice("Install the new version").EnabledFunc([] { return !easypsp_update::state().busy && easypsp_update::result() == "newer"; })
+			.OnClick([](UI::EventParams &) { easypsp_update::run("--install"); });
+		page->Choice("Restart EasyPSP (starts the new version)").EnabledFunc([] { return easypsp_update::result() == "installed"; })
+			.OnClick([host](UI::EventParams &) { host->RestartOrDo([] {}); });
+	}
 
 	page->Header("Emulation");
 

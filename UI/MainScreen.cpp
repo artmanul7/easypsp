@@ -40,6 +40,8 @@
 #include "UI/EmuScreen.h"
 #include "UI/MainScreen.h"
 #include "UI/GamePacker.h"
+#include "UI/EasypspControlsHelp.h"
+#include "UI/EasypspUpdate.h"   // EASYPSP_UPD_MAININC
 #include "UI/GameScreen.h"
 #include "UI/GameInfoCache.h"
 #include "UI/GameSettingsScreen.h"
@@ -205,6 +207,7 @@ static bool g_lastMainScreenHadRecent = false;
 MainScreen::MainScreen() {
 	g_BackgroundAudio.SetGame(Path());
 	packGeneration_ = GamePacker::Generation();
+	easypsp_update::notifyNewer();   // EASYPSP_UPD_NOTICE
 }
 
 MainScreen::~MainScreen() {
@@ -743,6 +746,16 @@ void MainScreen::update() {
 		}
 		for (auto browser : gameBrowsers_) {
 			browser->RequestRefresh();
+		}
+	}
+
+	// The Settings copy remains available after the first-run popup is dismissed.
+	static bool controlsHelpChecked = false;
+	if (!controlsHelpChecked && easypsp_update::tool() && screenManager()->topScreen() == this) {
+		controlsHelpChecked = true;
+		const Path seenFile = GetSysDirectory(DIRECTORY_SYSTEM) / ".easypsp-controls-seen";
+		if (!File::Exists(seenFile)) {
+			screenManager()->push(new easypsp_controls_help::FirstRunPopup(seenFile));
 		}
 	}
 

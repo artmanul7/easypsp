@@ -1,3 +1,4 @@
+#include "UI/EasypspBright.h"
 // Copyright (c) 2012- PPSSPP Project.
 
 // This program is free software: you can redistribute it and/or modify
@@ -153,6 +154,18 @@ static bool HasBackendChoice() {
 void BuildGraphicsSettings(SettingsPage *page) {
 	using namespace UI;
 	SettingsPageHost *host = page->Host();
+
+	if (std::getenv("EASYPSP_DRM")) {
+		page->Header("EasyPSP");
+		page->Setting(&g_Config.iEasypspScreen).OnChange([host, previous = g_Config.iEasypspScreen](UI::EventParams &) {
+			if (g_Config.iEasypspScreen != previous)
+				host->RestartOrDo([previous] { g_Config.iEasypspScreen = previous; });
+		});
+		page->Setting(&g_Config.iEasypspBrightness).OnChange([](UI::EventParams &) {
+			easypsp_bright::apply(g_Config.iEasypspBrightness);
+		});
+	}
+
 
 	Draw::DrawContext *draw = host->PageScreenManager()->getDrawContext();
 	int deviceType = System_GetPropertyInt(SYSPROP_DEVICE_TYPE);

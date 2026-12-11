@@ -16,6 +16,7 @@
 // https://github.com/hrydgard/ppsspp and http://www.ppsspp.org/.
 
 #include <algorithm>
+#include <cstdlib>
 #include <set>
 #include <unordered_map>
 #include <mutex>
@@ -530,6 +531,8 @@ const KeyMap_IntStrPair psp_button_names[] = {
 
 	{VIRTKEY_TOGGLE_WLAN, "Toggle WLAN"},
 	{VIRTKEY_EXIT_APP, "Exit App"},
+	{VIRTKEY_EASYPSP_BRIGHT_UP, "EasyPSP Brightness Up"},   // EASYPSP_VKEY_NAMES
+	{VIRTKEY_EASYPSP_BRIGHT_DOWN, "EasyPSP Brightness Down"},
 
 	{VIRTKEY_TOGGLE_MOUSE, "Toggle mouse input"},
 	{VIRTKEY_TOGGLE_TOUCH_CONTROLS, "Toggle touch controls"},
@@ -789,10 +792,20 @@ void SetInputMapping(int btn, const MultiInputMapping &key, bool replace) {
 	}
 }
 
+static void ApplyControlMappings(IniFile &file);
+
 void RestoreDefault() {
 	std::lock_guard<std::recursive_mutex> guard(g_controllerMapLock);
 	g_controllerMap.clear();
 	g_controllerMapGeneration++;
+
+	if (const char *path = std::getenv("EASYPSP_FACTORY_CONTROLS")) {
+		IniFile factory;
+		if (factory.Load(Path(path)) && factory.HasSection("ControlMapping")) {
+			ApplyControlMappings(factory);
+			return;
+		}
+	}
 
 	if (IsVREnabled()) {
 		SetDefaultKeyMap(DEFAULT_MAPPING_VR_HEADSET, false);
@@ -853,12 +866,14 @@ static void ApplyLegacyAxisRemap(MultiInputMapping *input) {
 
 // TODO: Make the ini format nicer.
 void LoadFromIni(IniFile &file) {
-	RestoreDefault();
-	if (!file.HasSection("ControlMapping")) {
-		return;
-	}
-
 	std::lock_guard<std::recursive_mutex> guard(g_controllerMapLock);
+	RestoreDefault();
+	if (file.HasSection("ControlMapping")) {
+		ApplyControlMappings(file);
+	}
+}
+
+static void ApplyControlMappings(IniFile &file) {
 
 	Section *controls = file.GetOrCreateSection("ControlMapping");
 	for (size_t i = 0; i < ARRAY_SIZE(psp_button_names); i++) {

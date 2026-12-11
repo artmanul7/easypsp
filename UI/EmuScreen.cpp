@@ -53,6 +53,7 @@ using namespace std::placeholders;
 #endif
 #include "Core/Config.h"
 #include "Core/ConfigValues.h"
+#include "UI/EasypspBright.h"   // EASYPSP_EMU_INC
 #include "Core/CoreTiming.h"
 #include "Core/CoreParameter.h"
 #include "Core/Core.h"
@@ -787,6 +788,12 @@ void EmuScreen::ProcessVKey(VirtKey virtKey, bool down) {
 	auto sc = GetI18NCategory(I18NCat::SCREEN);
 
 	switch (virtKey) {
+	case VIRTKEY_EASYPSP_BRIGHT_UP:
+	case VIRTKEY_EASYPSP_BRIGHT_DOWN:
+		if (down)
+			easypsp_bright::step(virtKey == VIRTKEY_EASYPSP_BRIGHT_UP ? 1 : -1);
+		break;
+
 	case VIRTKEY_PAUSE:
 		// Note: We don't check NetworkWarnUserIfOnlineAndCantSpeed, because we can keep
 		// running in the background of the menu.

@@ -48,6 +48,8 @@ void BuildControlsSettings(SettingsPage *page) {
 	});
 
 #if (PPSSPP_PLATFORM(WINDOWS) && !PPSSPP_PLATFORM(UWP)) || (PPSSPP_PLATFORM(LINUX) && !PPSSPP_PLATFORM(ANDROID))
+	if (std::getenv("EASYPSP_DRM"))
+		page->Setting(&g_Config.bEasypspSwapDpadStick);
 	page->Setting(&g_Config.bSystemControls);
 #endif
 #if PPSSPP_PLATFORM(WINDOWS) && !PPSSPP_PLATFORM(UWP)

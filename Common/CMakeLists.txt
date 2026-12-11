@@ -460,3 +460,10 @@ endif()
 # was only linked to the old combined "core" target, which happened to always be linked after
 # Common everywhere it mattered).
 target_link_libraries(Common ${GlslangLibs})
+
+if(EASYPSP_DRM)
+	set_source_files_properties(
+		GPU/Vulkan/VulkanContext.cpp
+		GPU/Vulkan/VulkanLoader.cpp
+		PROPERTIES COMPILE_DEFINITIONS PPSSPP_EASYPSP_DRM)
+endif()

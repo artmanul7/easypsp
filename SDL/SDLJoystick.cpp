@@ -1,3 +1,5 @@
+#include <cstdlib>
+#include <string_view>
 #include <string>
 
 #include "Common/File/FileUtil.h"
@@ -221,7 +223,15 @@ void SDLJoystick::ProcessInput(const SDL_Event &event){
 	case SDL_EVENT_GAMEPAD_BUTTON_DOWN:
 	case SDL_EVENT_GAMEPAD_BUTTON_UP:
 	{
-		auto code = getKeycodeForButton((SDL_GamepadButton)event.gbutton.button);
+		auto button = (SDL_GamepadButton)event.gbutton.button;
+		auto code = getKeycodeForButton(button);
+		const char *name = SDL_GetGamepadNameForID(event.gbutton.which);
+		if (std::getenv("EASYPSP_DRM") && name && std::string_view(name).find("retrogame_joypad") == 0) {
+			if (button == SDL_GAMEPAD_BUTTON_WEST)
+				code = NKCODE_BUTTON_1;
+			else if (button == SDL_GAMEPAD_BUTTON_NORTH)
+				code = NKCODE_BUTTON_4;
+		}
 		if (code != NKCODE_UNKNOWN) {
 			const int padId = 0;  // previously getDeviceIndex(event.gbutton.which), but for now we force all pads to pad0 for config compatibility.
 			KeyInput key;

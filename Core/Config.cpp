@@ -238,7 +238,11 @@ static float DefaultUISaturation() {
 	return IsVREnabled() ? 1.5f : 1.0f;
 }
 
+static constexpr const char *easypspScreenNames[] = {"Top", "Bottom"};
+
 static int DefaultUIScaleFactor() {
+	if (std::getenv("EASYPSP_COMPACT_UI"))
+		return -5;
 // Android also return true on Linux, so we check it separately first. It was never intended for it to get -1.
 #if PPSSPP_PLATFORM(ANDROID) || PPSSPP_PLATFORM(IOS)
 	return 0;
@@ -947,6 +951,11 @@ static constexpr const char *replacementTextureLoadSpeedNames[] = { "Slow (smoot
 static constexpr const char *androidFramerateModeNames[] = { "Default", "Request 60 Hz", "Force 60Hz" };
 
 static constexpr ConfigSetting graphicsSettings[] = {
+	ConfigSetting("EasypspScreen", SETTING(g_Config, iEasypspScreen), 0, CfgFlag::DEFAULT)
+		.Label(I18NCat::GRAPHICS, "EasyPSPScreen", "Screen (restarts EasyPSP)").Choices(easypspScreenNames),
+	ConfigSetting("EasypspBrightness", SETTING(g_Config, iEasypspBrightness), 0, CfgFlag::DEFAULT)
+		.Label(I18NCat::GRAPHICS, "EasyPSPBrightness", "Screen brightness (0 = system)").Range(0, 100),
+
 	ConfigSetting("iShowStatusFlags", SETTING(g_Config, iShowStatusFlags), 0, CfgFlag::PER_GAME),
 	ConfigSetting("GraphicsBackend", SETTING(g_Config, iGPUBackend), &DefaultGPUBackend, &GPUBackendTranslator::To, &GPUBackendTranslator::From, CfgFlag::DEFAULT | CfgFlag::REPORT)
 		.Label(I18NCat::GRAPHICS, "Backend").Choices(gpuBackendNames),
@@ -1322,6 +1331,9 @@ static constexpr ConfigSetting touchControlSettings[] = {
 static constexpr const char *touchButtonStyleNames[] = { "Classic", "Thin borders", "Glowing borders" };
 
 static constexpr ConfigSetting controlSettings[] = {
+	ConfigSetting("EasypspSwapDpadStick", SETTING(g_Config, bEasypspSwapDpadStick), false, CfgFlag::DEFAULT)
+		.Label(I18NCat::CONTROLS, "EasyPSPSwapDpad", "Swap D-Pad and analog stick"),
+
 	ConfigSetting("HapticFeedback", SETTING(g_Config, bHapticFeedback), false, CfgFlag::PER_GAME)
 		.Label(I18NCat::CONTROLS, "HapticFeedback", "Haptic Feedback (vibration)"),
 	
