@@ -6,7 +6,7 @@ EasyPSP 0.0.4 brings dual-screen play and downloadable aspect ratio patches to B
 
 - **Already using stable EasyPSP?** Connect to Wi-Fi and open **Settings → System → EasyPSP → Check for updates**. Choose **Install the new version**, wait for completion and select **Restart EasyPSP**. Keep using the regular **EasyPSP** tile.
 - **First installation:** Download [Install-EasyPSP.sh](https://github.com/artmanul7/easypsp/releases/download/v0.0.4/Install-EasyPSP.sh), copy it to `BANANA/store/tiles` and run **Install-EasyPSP** from **Apps** with Wi-Fi connected. Launch **EasyPSP** from Apps. Put your PSP games in `BANANA/roms/psp` and open that folder in the emulator. The bundled Mali GPU module requires kernel `7.2.7-banana`.
-- **Saves:** Stable updates reuse `/data/banana/easypsp/userdata`, including in-game saves, save states and controls. Before upgrading, make an in-game save for any session you want to keep. Save-state compatibility can depend on the game and emulator version. The separate **Duo Test** tile has its own profile. To bring over test progress, close EasyPSP, back up both profiles and copy the desired game folders from the test profile’s `PSP/SAVEDATA` into the stable profile’s corresponding folder.
+- **Saves:** Stable updates reuse `/data/banana/easypsp/userdata`, including in-game saves, save states and controls. Before upgrading, make an in-game save for any session you want to keep. Save-state compatibility can depend on the game and emulator version.
 
 ### Choose what appears on each screen
 
