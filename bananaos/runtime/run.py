@@ -172,8 +172,7 @@ def main():
             'HOME': str(USER / 'home'),
             'XDG_CONFIG_HOME': str(USER / 'config'),
             'XDG_DATA_HOME': str(USER / 'data'),
-            'SDL_VIDEODRIVER': 'kmsdrm',
-            'SDL_KMSDRM_FIRST': 'DSI-2',
+            'SDL_VIDEODRIVER': 'offscreen' if os.environ.get('EASYPSP_DRM', '1') == '1' else 'kmsdrm',
             'EASYPSP_DRM': os.environ.get('EASYPSP_DRM', '1'),
             'EASYPSP_RESTART_CODE': str(RESTART),
         })

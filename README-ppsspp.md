@@ -46,7 +46,7 @@ During this cycle, I've mostly focused on UX improvements.
 - Rendering fixes
   - Fix a bug in lens flare occlusion for the Syphon Filter games ([#21511])
   - Fix a bug in the software renderer ([#21648])
-  
+
 - Misc UI improvements
   - Instant type-to-search in game browser ([#21559], [#21565], [#21630])
   - Fix file picker problems on some Android devices (regression) ([#21614], [#21656])

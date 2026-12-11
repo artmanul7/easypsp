@@ -4,7 +4,7 @@
 
 <p align="center"><b>A ready-to-play PPSSPP for BananaOS: the right GPU driver, Vulkan, both screens, handheld controls, one-file install.</b></p>
 
-EasyPSP is a ready build of the [PPSSPP](https://github.com/hrydgard/ppsspp) emulator (v1.20.4) for BananaOS on the
+EasyPSP is a ready build of the [PPSSPP](https://github.com/hrydgard/ppsspp) emulator (v2.0) for BananaOS on the
 Anbernic RG DS and RG DS Plus (Rockchip RK3568, Mali G52 GPU). BananaOS has no PSP emulator of its own; EasyPSP adds one with a
 single file and everything already set up: the fast Mali Vulkan driver instead of the slower open Panfrost driver,
 the picture on the screen you choose, the buttons of the handheld mapped, brightness and quit on button combos,
@@ -35,7 +35,7 @@ a chosen screen of a two-screen handheld (its own Vulkan swapchain on top of DRM
 | Document | What is inside |
 |---|---|
 | [docs/TECHNICAL.md](docs/TECHNICAL.md) | driver switching, two screens, the DRM swapchain, controls, files, logs, troubleshooting |
-| [docs/BUILDING.md](docs/BUILDING.md) | cross-compiling, the patch script, making a release |
+| [docs/BUILDING-EASYPSP.md](docs/BUILDING-EASYPSP.md) | cross-compiling, the patch script, making a release |
 | [CHANGELOG.md](CHANGELOG.md) | what each version changed |
 
 ## Results
@@ -141,7 +141,7 @@ Change mappings in **Settings → Controls → Control Mapping**. **Restore defa
 
 - PPSSPP with all EasyPSP changes: **[this repository, branch `easypsp`](https://github.com/artmanul7/easypsp/tree/easypsp)** (GPL-2.0 or later).
   The changes are marked `EASYPSP_` in the code; the original README is [README-ppsspp.md](README-ppsspp.md).
-- SDL2 (patched), `mali_kbase` module (GPL-2.0), libmali hook and kernel build inputs: `easypsp-x.y.z-gpl-sources.tar.gz` in every release.
+- SDL3 and SDL3_ttf, `mali_kbase` module (GPL-2.0), libmali hook and kernel build inputs: `easypsp-x.y.z-gpl-sources.tar.gz` in every release.
 - Mali userspace driver: binary from Arm/Rockchip (via [ROCKNIX/libmali](https://github.com/ROCKNIX/libmali)), unchanged, under the Mali EULA included in the package.
 - PPSSPP is made by Henrik Rydgård and contributors. BananaOS by [JorreFog](https://github.com/JorreFog/BananaLinux).
 

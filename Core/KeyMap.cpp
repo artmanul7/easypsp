@@ -186,7 +186,8 @@ void UpdateNativeMenuKeys() {
 		InsertIntoVector(&cancelKeys, hardcodedCancelKeys[i]);
 	}
 	if (!HasMainButtonMapping(cancelKeys)) {
-		confirmKeys.push_back(InputMapping(DEVICE_ID_ANY, confirmWithCross ? NKCODE_BUTTON_A : NKCODE_BUTTON_B));
+		// This used to push the confirm button into confirmKeys - wrong list, wrong button.
+		cancelKeys.push_back(InputMapping(DEVICE_ID_ANY, confirmWithCross ? NKCODE_BUTTON_B : NKCODE_BUTTON_A));
 	}
 
 	const InputMapping hardcodedInfoKeys[] = {
@@ -471,6 +472,7 @@ const KeyMap_IntStrPair psp_button_names[] = {
 	{CTRL_SELECT, "Select"},
 	{CTRL_LTRIGGER, "L"},
 	{CTRL_RTRIGGER, "R"},
+	{CTRL_HOME, "Home"},
 
 	{VIRTKEY_AXIS_Y_MAX, "An.Up"},
 	{VIRTKEY_AXIS_Y_MIN, "An.Down"},
@@ -515,6 +517,7 @@ const KeyMap_IntStrPair psp_button_names[] = {
 	{VIRTKEY_TEXTURE_REPLACE, "Texture Replacement"},
 	{VIRTKEY_SCREENSHOT, "Screenshot"},
 	{VIRTKEY_MUTE_TOGGLE, "Mute toggle"},
+	{VIRTKEY_CREATE_FRAME_DUMP, "Create frame dump"},
 
 #ifdef OPENXR
 	{VIRTKEY_VR_CAMERA_ADJUST, "VR camera adjust"},
@@ -539,7 +542,6 @@ const KeyMap_IntStrPair psp_button_names[] = {
 	{VIRTKEY_AXIS_RIGHT_X_MIN, "RightAn.Left"},
 	{VIRTKEY_AXIS_RIGHT_X_MAX, "RightAn.Right"},
 
-	{CTRL_HOME, "Home"},
 	{CTRL_HOLD, "Hold"},
 	{CTRL_WLAN, "Wlan"},
 	{CTRL_REMOTE_HOLD, "Remote hold"},
@@ -614,6 +616,17 @@ bool InputMappingToPspButton(const InputMapping &mapping, std::vector<int> *pspB
 		}
 	}
 	return found;
+}
+
+void GetAllComboMappingsNoLock(std::vector<MultiInputMapping> *combos) {
+	combos->clear();
+	for (const auto &iter : g_controllerMap) {
+		for (const auto &mapping : iter.second) {
+			if (mapping.mappings.size() > 1) {
+				combos->push_back(mapping);
+			}
+		}
+	}
 }
 
 // This is the main workhorse of the ControlMapper.
@@ -827,6 +840,30 @@ void RestoreDefault() {
 #endif
 }
 
+static InputDeviceID g_legacyAxisRemapDevice = DEVICE_ID_DEFAULT;
+static std::vector<AxisRemap> g_legacyAxisRemaps;
+
+void SetLegacyAxisRemap(InputDeviceID deviceId, const AxisRemap *remaps, size_t count) {
+	g_legacyAxisRemapDevice = deviceId;
+	g_legacyAxisRemaps.assign(remaps, remaps + count);
+}
+
+static void ApplyLegacyAxisRemap(MultiInputMapping *input) {
+	for (InputMapping &mapping : input->mappings) {
+		if (mapping.deviceId != g_legacyAxisRemapDevice || !mapping.IsAxis()) {
+			continue;
+		}
+		int direction;
+		const int axis = mapping.Axis(&direction);
+		for (const AxisRemap &remap : g_legacyAxisRemaps) {
+			if (axis == remap.from) {
+				mapping = InputMapping(mapping.deviceId, remap.to, direction);
+				break;
+			}
+		}
+	}
+}
+
 // TODO: Make the ini format nicer.
 void LoadFromIni(IniFile &file) {
 	std::lock_guard<std::recursive_mutex> guard(g_controllerMapLock);
@@ -856,6 +893,7 @@ static void ApplyControlMappings(IniFile &file) {
 			if (input.empty()) {
 				continue;  // eat empty mappings, however they arose, so they can't keep haunting us.
 			}
+			ApplyLegacyAxisRemap(&input);
 			SetInputMapping(psp_button_names[i].key, input, false);
 			for (auto mapping : input.mappings) {
 				g_seenDeviceIds.insert(mapping.deviceId);

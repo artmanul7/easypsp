@@ -70,7 +70,7 @@ While a combo is fully held, its buttons do not act alone (`EASYPSP_CHORD` in `C
 ## Troubleshooting
 
 - **Black screen / back to the menu at once**: see the last `userdata/logs/run-*.log`. `kernel ... this system runs ...`
-  means the GPU module does not fit your kernel (see [BUILDING.md](BUILDING.md)).
+  means the GPU module does not fit your kernel (see [building guide](BUILDING-EASYPSP.md)).
 - **Vulkan greyed out in the backend list**: PPSSPP remembered a failed start. Delete
   `userdata/config/ppsspp/PSP/SYSTEM/FailedGraphicsBackends.txt` if it exists and start again.
 - **Wrong buttons**: delete `userdata/.controls-0.0.1` to get the default mapping again at the next start.

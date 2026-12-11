@@ -124,27 +124,45 @@ static void worker() {
 	pthread_setname_np(pthread_self(), "EasyPSP-present");
 	std::unique_lock<std::mutex> lk(S.m);
 	for (;;) {
-		S.cv.wait(lk, [] { return S.stopping || !S.jobs.empty(); });
-		if (S.jobs.empty() && S.stopping) break;
-		uint32_t idx = S.jobs.front();
+		S.cv.wait(lk, [] { return S.stopping || S.pendingIdx >= 0 || !S.jobs.empty(); });
+		// Retire the previous scanout even when the producer is waiting for a free image.
+		if (S.pendingIdx >= 0) {
+			lk.unlock();
+			const bool ok = waitFlip();
+			lk.lock();
+			if (!ok) {
+				S.failed = true;
+				S.freed.notify_all();
+				break;
+			}
+			if (S.onScreen >= 0) S.inUse[S.onScreen] = false;
+			S.onScreen = S.pendingIdx;
+			S.pendingIdx = -1;
+			S.freed.notify_all();
+		}
+		if (S.jobs.empty()) {
+			if (S.stopping) break;
+			continue;
+		}
+		const uint32_t idx = S.jobs.front();
 		S.jobs.pop_front();
 		lk.unlock();
-		bool ok = waitFlip();   // previous flip done -> the image it replaced is free
-		lk.lock();
-		if (S.pendingIdx >= 0) { if (S.onScreen >= 0) S.inUse[S.onScreen] = false; S.onScreen = S.pendingIdx; S.pendingIdx = -1; }
-		S.freed.notify_all();
-		lk.unlock();
-		if (ok) {
-			VkResult r = vkWaitForFences(S.dev, 1, &S.buffers[idx].fence, VK_TRUE, 2000000000ULL);
-			if (r != VK_SUCCESS) { fprintf(stderr, "EASYPSP_DRM GPU fence timeout %d\n", r); ok = false; }
-		}
+		const VkResult r = vkWaitForFences(S.dev, 1, &S.buffers[idx].fence, VK_TRUE, 2000000000ULL);
+		if (r != VK_SUCCESS) fprintf(stderr, "EASYPSP_DRM GPU fence wait failed %d\n", r);
 		const bool wasModeset = S.modeset;
-		if (ok) ok = show(idx);
+		const bool ok = r == VK_SUCCESS && show(idx);
 		lk.lock();
-		if (ok && !wasModeset) { if (S.onScreen >= 0) S.inUse[S.onScreen] = false; S.onScreen = (int)idx; }
-		else if (ok) S.pendingIdx = (int)idx;
-		else { S.inUse[idx] = false; S.failed = true; }
-		S.freed.notify_all();
+		if (!ok) {
+			S.failed = true;
+			S.freed.notify_all();
+			break;
+		}
+		if (!wasModeset) {
+			if (S.onScreen >= 0) S.inUse[S.onScreen] = false;
+			S.onScreen = (int)idx;
+		} else {
+			S.pendingIdx = (int)idx;
+		}
 	}
 }
 
@@ -303,11 +321,21 @@ static VKAPI_ATTR VkResult VKAPI_CALL Acquire(VkDevice d, VkSwapchainKHR sc, uin
 	uint32_t i;
 	{
 		std::unique_lock<std::mutex> lk(S.m);
-		i = S.nextAcquire;
-		if (!S.freed.wait_for(lk, std::chrono::seconds(2), [&] { return !S.inUse[i] || S.failed; })) return VK_TIMEOUT;
-		S.failed = false;
+		const uint32_t count = (uint32_t)S.buffers.size();
+		auto choose = [&] {
+			for (uint32_t n = 0; n < count; ++n) {
+				const uint32_t candidate = (S.nextAcquire + n) % count;
+				if (!S.inUse[candidate]) { i = candidate; return true; }
+			}
+			return false;
+		};
+		if (!S.freed.wait_for(lk, std::chrono::milliseconds(250), [&] { return S.failed || choose(); })) {
+			fprintf(stderr, "EASYPSP_DRM no scanout buffer available\n");
+			return VK_ERROR_OUT_OF_DATE_KHR;
+		}
+		if (S.failed) return VK_ERROR_OUT_OF_DATE_KHR;
 		S.inUse[i] = true;
-		S.nextAcquire = (i + 1) % S.buffers.size();
+		S.nextAcquire = (i + 1) % count;
 	}
 	*idx = i;
 	// the image is not used by the GPU or the display: signal the semaphore/fence right away
@@ -330,6 +358,7 @@ static VKAPI_ATTR VkResult VKAPI_CALL Present(VkQueue q, const VkPresentInfoKHR 
 	VkResult r = vkQueueSubmit(q, 1, &si, b.fence);
 	if (r != VK_SUCCESS) return r;
 	std::lock_guard<std::mutex> lk(S.m);
+	if (S.failed) return VK_ERROR_OUT_OF_DATE_KHR;
 	if (!S.worker.joinable()) { S.stopping = false; S.worker = std::thread(worker); }
 	S.jobs.push_back(i);
 	S.cv.notify_all();
@@ -401,6 +430,7 @@ bool EasypspDrm_Open(int screen) {
 
 bool EasypspDrm_Active() { return easypsp_drm::S.enabled; }
 void EasypspDrm_Size(int *w, int *h) { *w = easypsp_drm::S.mode.hdisplay; *h = easypsp_drm::S.mode.vdisplay; }
+float EasypspDrm_RefreshRate() { return (float)easypsp_drm::S.mode.vrefresh; }
 VkSurfaceKHR EasypspDrm_Surface() { return easypsp_drm::kSurface; }
 
 void EasypspDrm_InstallInstanceFunctions() {
