@@ -22,7 +22,24 @@ BL = Path('/sys/class/backlight')
 
 # RG DS Plus (SDL mapping retrogame_joypad): b0 bottom=Cross, b1 right=Circle, b2 top=Triangle, b3 left=Square,
 # Select=196, Start=197, L=193, R=192, F (guide)=4. Combos: Select+F exit, Select+Up/Down brightness, F = menu.
-FACTORY_CONTROLS = HERE / "factory-controls.ini"
+def board_ids(compatible=Path('/proc/device-tree/compatible')):
+    try:
+        return compatible.read_bytes().split(b'\0')
+    except OSError:
+        return []
+
+
+BOARD_IDS = board_ids()
+
+
+def factory_controls():
+    # Both BananaOS boards use SDL West (button 4) and North (button 1).
+    if b'anbernic,rg-ds' in BOARD_IDS or b'anbernic,rg-ds-plus' in BOARD_IDS:
+        return HERE / 'factory-controls-rg-ds.ini'
+    return HERE / 'factory-controls.ini'
+
+
+FACTORY_CONTROLS = factory_controls()
 
 DEFAULT_INI = """[General]
 CurrentDirectory = /data/roms/psp
@@ -57,6 +74,16 @@ def seed(log):
     INI.parent.mkdir(parents=True, exist_ok=True)
     if not INI.exists():
         INI.write_text(DEFAULT_INI); log('seeded ppsspp.ini')
+    # Only migrate a pristine Plus factory profile, once per user profile.
+    stamp = CONTROLS.with_name('.easypsp-plus-face-buttons-v1')
+    if b'anbernic,rg-ds-plus' in BOARD_IDS and not stamp.exists():
+        if CONTROLS.is_file() and CONTROLS.read_bytes() == (HERE / 'factory-controls.ini').read_bytes():
+            import tempfile
+            with tempfile.NamedTemporaryFile(dir=CONTROLS.parent, delete=False) as pending:
+                pending.write(FACTORY_CONTROLS.read_bytes())
+            Path(pending.name).replace(CONTROLS)
+            log('updated stock RG DS Plus Square and Triangle bindings')
+        stamp.touch()
     if not CONTROLS.exists():
         CONTROLS.write_bytes(FACTORY_CONTROLS.read_bytes())
         log('wrote EasyPSP controls.ini')
@@ -97,19 +124,11 @@ class Panels:
                 top = int((BL / self.game / 'max_brightness').read_text())
                 (BL / self.game / 'brightness').write_text(str(max(1, top * pct // 100)))
             except (OSError, ValueError) as exc: log('brightness: ' + str(exc))
-        if os.environ.get('EASYPSP_KEEP_OTHER_SCREEN') != '1':
-            try:
-                (BL / self.other / 'bl_power').write_text('4')
-                self.thread = threading.Thread(target=self.keep, daemon=True); self.thread.start()
-            except OSError as exc: log('dark other panel: ' + str(exc))
-        log('EASYPSP_SCREEN game=' + ('bottom' if screen == 1 else 'top') + ' brightness=' + str(pct) + ' dark=' + self.other)
-
-    def keep(self):
-        while not self.stop.wait(1.0):
-            try:
-                p = BL / self.other / 'bl_power'
-                if p.read_text().strip() != '4': p.write_text('4')
-            except OSError: pass
+        # The DRM companion owns the auxiliary backlight once a frame has been bound.
+        for panel, power in ((self.other, '4'), (self.game, '0')):
+            try: (BL / panel / 'bl_power').write_text(power)
+            except OSError as exc: log('panel ' + panel + ': ' + str(exc))
+        log('EASYPSP_SCREEN game=' + ('bottom' if screen == 1 else 'top') + ' brightness=' + str(pct) + ' aux=' + self.other)
 
     def restore(self):
         self.stop.set()
@@ -172,9 +191,10 @@ def main():
             'HOME': str(USER / 'home'),
             'XDG_CONFIG_HOME': str(USER / 'config'),
             'XDG_DATA_HOME': str(USER / 'data'),
-            'SDL_VIDEODRIVER': 'kmsdrm',
-            'SDL_KMSDRM_FIRST': 'DSI-2',
-            'EASYPSP_DRM': os.environ.get('EASYPSP_DRM', '1'),
+            'SDL_VIDEO_DRIVER': 'offscreen',
+            'SDL_AUDIO_DRIVER': 'alsa',
+            'SDL_GAMECONTROLLERCONFIG': '190000004b4800000111000000010000,RG DS controls,a:b0,b:b1,x:b3,y:b2,back:b8,guide:b10,start:b9,leftshoulder:b4,rightshoulder:b5,lefttrigger:b6,righttrigger:b7,leftstick:b11,rightstick:b12,dpup:b13,dpdown:b14,dpleft:b15,dpright:b16,leftx:a0,lefty:a1,rightx:a2,righty:a3,platform:Linux,',
+            'EASYPSP_DRM': '1',
             'EASYPSP_RESTART_CODE': str(RESTART),
         })
         env.pop('SDL_BANANA_PANELS', None)
@@ -199,7 +219,9 @@ def main():
             switch_to = None
             args = [str(HERE / 'PPSSPPSDL'), '--fullscreen']
             time.sleep(0.3)
-        if status == RESTART: status = 0
+        if status:
+            error = 'PPSSPP could not complete launch or restart (code %s).' % status
+            log(error)
     except Exception as exc:
         error = str(exc); log('ERROR: ' + error)
     finally:

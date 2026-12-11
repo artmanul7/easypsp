@@ -1,14 +1,12 @@
-// EasyPSP: Vulkan swapchain emulated on top of DRM/KMS for the RG DS Plus (Mali-G52, libmali g29p1).
-// Mali's VK_KHR_display only sees the first DRM connector (bottom panel), so like EasyCast we present ourselves:
-// DRM dumb buffers -> dma-buf -> imported VkImages ("swapchain images"); a present thread waits for the GPU
-// and page-flips them on the chosen panel (top DSI-2 or bottom DSI-1). No CPU pixel copies.
-// The PPSSPP Vulkan function pointers for surface/swapchain are replaced by the functions below, so the
-// renderer itself is unchanged. Enabled with EASYPSP_DRM=1 (set by run.py). Included only from VulkanContext.cpp.
+// Import Rockchip DRM buffers into Vulkan, then present on the selected panel without a CPU copy.
 #pragma once
 #include <xf86drm.h>
 #include <xf86drmMode.h>
 #include <drm_fourcc.h>
 #include <sys/ioctl.h>
+#include <sys/mman.h>
+#include <array>
+#include <atomic>
 #include <fcntl.h>
 #include <unistd.h>
 #include <poll.h>
@@ -27,12 +25,11 @@
 #include <vector>
 #include "Common/GPU/Vulkan/VulkanLoader.h"
 #include "Common/GPU/Vulkan/EasypspDrmApi.h"
+#include "Common/GPU/Vulkan/VulkanPresentation.h"
 
 namespace easypsp_drm {
 using namespace PPSSPP_VK;
 
-static const VkSurfaceKHR kSurface = (VkSurfaceKHR)(uintptr_t)0xE5A75000;
-static const VkSwapchainKHR kSwapchain = (VkSwapchainKHR)(uintptr_t)0xE5A75C00;
 static const uint32_t kImages = 3;
 
 struct Buffer { uint32_t handle = 0, fb = 0; VkImage image = VK_NULL_HANDLE; VkDeviceMemory memory = VK_NULL_HANDLE; VkFence fence = VK_NULL_HANDLE; };
@@ -44,11 +41,12 @@ struct State {
 	uint32_t connector = 0, crtc = 0;
 	drmModeModeInfo mode{};
 	drmModeCrtc saved{};
-	bool modeset = false, pending = false;
+	bool modeset = false;
+	std::atomic<bool> pending{false};
+	std::mutex events;
 	int screen = 0;
 	VkDevice dev = VK_NULL_HANDLE;
 	std::vector<Buffer> buffers;
-	bool swapchainAlive = false;
 	// present thread
 	std::mutex m;
 	std::condition_variable cv, freed;
@@ -58,17 +56,6 @@ struct State {
 	bool inUse[8]{};
 	int onScreen = -1, pendingIdx = -1;
 	uint32_t nextAcquire = 0;
-	// real functions
-	PFN_vkGetPhysicalDeviceSurfaceSupportKHR rSupport = nullptr;
-	PFN_vkGetPhysicalDeviceSurfaceCapabilitiesKHR rCaps = nullptr;
-	PFN_vkGetPhysicalDeviceSurfaceFormatsKHR rFormats = nullptr;
-	PFN_vkGetPhysicalDeviceSurfacePresentModesKHR rModes = nullptr;
-	PFN_vkCreateSwapchainKHR rCreate = nullptr;
-	PFN_vkDestroySwapchainKHR rDestroy = nullptr;
-	PFN_vkGetSwapchainImagesKHR rImages = nullptr;
-	PFN_vkAcquireNextImageKHR rAcquire = nullptr;
-	PFN_vkQueuePresentKHR rPresent = nullptr;
-	PFN_vkDestroySurfaceKHR rDestroySurface = nullptr;
 };
 static State S;
 
@@ -89,7 +76,28 @@ static void closeDrm() {
 	S.enabled = false;
 }
 
-static void flipped(int, unsigned, unsigned, unsigned, void *p) { *static_cast<bool *>(p) = false; }
+static void flipped(int, unsigned, unsigned, unsigned, void *p) {
+	if (p) static_cast<std::atomic<bool> *>(p)->store(false);
+}
+
+static bool drainEvents(int timeoutMs, bool tryOnly) {
+	std::unique_lock<std::mutex> lock(S.events, std::defer_lock);
+	if (tryOnly) {
+		if (!lock.try_lock()) return true;
+	} else lock.lock();
+	pollfd fd{S.fd, POLLIN, 0};
+	const int result = poll(&fd, 1, timeoutMs);
+	if (result < 0 && errno == EINTR) return true;
+	if (result < 0 || (fd.revents & (POLLERR | POLLHUP | POLLNVAL))) return false;
+	if (result == 0) return true;
+	drmEventContext context{};
+	context.version = 2;
+	context.page_flip_handler = flipped;
+	auto handle = fn<int(*)(int, drmEventContext *)>("drmHandleEvent");
+	return handle && handle(S.fd, &context) == 0;
+}
+
+#include "Common/GPU/Vulkan/EasypspDuoDrm.h"
 
 static bool waitFlip() {
 	if (!S.pending) return true;
@@ -98,11 +106,7 @@ static bool waitFlip() {
 	auto until = std::chrono::steady_clock::now() + std::chrono::seconds(2);
 	while (S.pending) {
 		if (std::chrono::steady_clock::now() > until) { fprintf(stderr, "EASYPSP_DRM flip timeout\n"); S.pending = false; return false; }
-		pollfd p{ S.fd, POLLIN, 0 };
-		int r = poll(&p, 1, 100);
-		if (r < 0 && errno == EINTR) continue;
-		if (r < 0 || (p.revents & (POLLERR | POLLHUP | POLLNVAL))) { S.pending = false; return false; }
-		if (r > 0 && handle(S.fd, &ec)) { S.pending = false; return false; }
+		if (!drainEvents(100, false)) { S.pending = false; return false; }
 	}
 	return true;
 }
@@ -115,8 +119,12 @@ static bool show(uint32_t index) {
 		return true;
 	}
 	auto flip = fn<int(*)(int, uint32_t, uint32_t, uint32_t, void *)>("drmModePageFlip");
-	if (flip(S.fd, S.crtc, S.buffers[index].fb, DRM_MODE_PAGE_FLIP_EVENT, &S.pending)) { fprintf(stderr, "EASYPSP_DRM flip failed errno=%d\n", errno); return false; }
 	S.pending = true;
+	if (flip(S.fd, S.crtc, S.buffers[index].fb, DRM_MODE_PAGE_FLIP_EVENT, &S.pending)) {
+		S.pending = false;
+		fprintf(stderr, "EASYPSP_DRM flip failed errno=%d\n", errno);
+		return false;
+	}
 	return true;
 }
 
@@ -184,7 +192,6 @@ static void freeBuffers() {
 		if (b.handle) { drm_mode_destroy_dumb d{}; d.handle = b.handle; ioctl(S.fd, DRM_IOCTL_MODE_DESTROY_DUMB, &d); }
 	}
 	S.buffers.clear();
-	S.swapchainAlive = false;
 	S.dev = VK_NULL_HANDLE;
 }
 
@@ -237,108 +244,12 @@ static VkResult createBuffers(VkDevice device, uint32_t count) {
 			fprintf(stderr, "EASYPSP_DRM AddFB2 failed errno=%d\n", errno); return VK_ERROR_INITIALIZATION_FAILED;
 		}
 		VkFenceCreateInfo fi{ VK_STRUCTURE_TYPE_FENCE_CREATE_INFO };
-		vkCreateFence(device, &fi, nullptr, &b.fence);
+		res = vkCreateFence(device, &fi, nullptr, &b.fence);
+		if (res != VK_SUCCESS) return res;
 	}
 	S.nextAcquire = 0;
-	S.swapchainAlive = true;
 	fprintf(stderr, "EASYPSP_DRM %u imported buffers %ux%u on %s\n", count, S.mode.hdisplay, S.mode.vdisplay, S.screen == 1 ? "bottom" : "top");
 	return VK_SUCCESS;
-}
-
-// ---- replaced Vulkan entry points ----
-static VKAPI_ATTR VkResult VKAPI_CALL Support(VkPhysicalDevice pd, uint32_t q, VkSurfaceKHR s, VkBool32 *out) {
-	if (s != kSurface) return S.rSupport(pd, q, s, out);
-	*out = VK_TRUE; return VK_SUCCESS;
-}
-static VKAPI_ATTR VkResult VKAPI_CALL Caps(VkPhysicalDevice pd, VkSurfaceKHR s, VkSurfaceCapabilitiesKHR *c) {
-	if (s != kSurface) return S.rCaps(pd, s, c);
-	*c = {};
-	c->minImageCount = kImages - 1; c->maxImageCount = kImages;
-	c->currentExtent = { S.mode.hdisplay, S.mode.vdisplay };
-	c->minImageExtent = c->currentExtent; c->maxImageExtent = c->currentExtent;
-	c->maxImageArrayLayers = 1;
-	c->supportedTransforms = VK_SURFACE_TRANSFORM_IDENTITY_BIT_KHR; c->currentTransform = VK_SURFACE_TRANSFORM_IDENTITY_BIT_KHR;
-	c->supportedCompositeAlpha = VK_COMPOSITE_ALPHA_OPAQUE_BIT_KHR;
-	c->supportedUsageFlags = VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT;
-	return VK_SUCCESS;
-}
-static VKAPI_ATTR VkResult VKAPI_CALL Formats(VkPhysicalDevice pd, VkSurfaceKHR s, uint32_t *n, VkSurfaceFormatKHR *f) {
-	if (s != kSurface) return S.rFormats(pd, s, n, f);
-	if (!f) { *n = 1; return VK_SUCCESS; }
-	if (*n < 1) return VK_INCOMPLETE;
-	f[0] = { VK_FORMAT_R8G8B8A8_UNORM, VK_COLOR_SPACE_SRGB_NONLINEAR_KHR }; *n = 1;
-	return VK_SUCCESS;
-}
-static VKAPI_ATTR VkResult VKAPI_CALL Modes(VkPhysicalDevice pd, VkSurfaceKHR s, uint32_t *n, VkPresentModeKHR *m) {
-	if (s != kSurface) return S.rModes(pd, s, n, m);
-	if (!m) { *n = 1; return VK_SUCCESS; }
-	if (*n < 1) return VK_INCOMPLETE;
-	m[0] = VK_PRESENT_MODE_FIFO_KHR; *n = 1;
-	return VK_SUCCESS;
-}
-static VKAPI_ATTR VkResult VKAPI_CALL CreateSwapchain(VkDevice d, const VkSwapchainCreateInfoKHR *ci, const VkAllocationCallbacks *a, VkSwapchainKHR *out) {
-	if (ci->surface != kSurface) return S.rCreate(d, ci, a, out);
-	uint32_t count = ci->minImageCount < 2 ? 2 : (ci->minImageCount > 8 ? 8 : ci->minImageCount);
-	VkResult r = createBuffers(d, count);
-	if (r != VK_SUCCESS) { freeBuffers(); return r; }
-	*out = kSwapchain;
-	return VK_SUCCESS;
-}
-static VKAPI_ATTR void VKAPI_CALL DestroySwapchain(VkDevice d, VkSwapchainKHR sc, const VkAllocationCallbacks *a) {
-	if (sc != kSwapchain) { if (sc) S.rDestroy(d, sc, a); return; }
-	// The buffers live until the next CreateSwapchain or DestroySurface: PPSSPP destroys the old swapchain
-	// after creating the new one, and both have the same fake handle.
-}
-static VKAPI_ATTR VkResult VKAPI_CALL Images(VkDevice d, VkSwapchainKHR sc, uint32_t *n, VkImage *img) {
-	if (sc != kSwapchain) return S.rImages(d, sc, n, img);
-	if (!img) { *n = (uint32_t)S.buffers.size(); return VK_SUCCESS; }
-	uint32_t c = *n < S.buffers.size() ? *n : (uint32_t)S.buffers.size();
-	for (uint32_t i = 0; i < c; i++) img[i] = S.buffers[i].image;
-	*n = c;
-	return c < S.buffers.size() ? VK_INCOMPLETE : VK_SUCCESS;
-}
-static VKAPI_ATTR VkResult VKAPI_CALL Acquire(VkDevice d, VkSwapchainKHR sc, uint64_t timeout, VkSemaphore sem, VkFence fence, uint32_t *idx) {
-	if (sc != kSwapchain) return S.rAcquire(d, sc, timeout, sem, fence, idx);
-	if (!S.swapchainAlive) return VK_ERROR_OUT_OF_DATE_KHR;
-	uint32_t i;
-	{
-		std::unique_lock<std::mutex> lk(S.m);
-		i = S.nextAcquire;
-		if (!S.freed.wait_for(lk, std::chrono::seconds(2), [&] { return !S.inUse[i] || S.failed; })) return VK_TIMEOUT;
-		S.failed = false;
-		S.inUse[i] = true;
-		S.nextAcquire = (i + 1) % S.buffers.size();
-	}
-	*idx = i;
-	// the image is not used by the GPU or the display: signal the semaphore/fence right away
-	if (sem || fence) {
-		VkSubmitInfo si{ VK_STRUCTURE_TYPE_SUBMIT_INFO };
-		si.signalSemaphoreCount = sem ? 1 : 0; si.pSignalSemaphores = &sem;
-		VkQueue q = VK_NULL_HANDLE; vkGetDeviceQueue(d, 0, 0, &q);
-		vkQueueSubmit(q, 1, &si, fence);
-	}
-	return VK_SUCCESS;
-}
-static VKAPI_ATTR VkResult VKAPI_CALL Present(VkQueue q, const VkPresentInfoKHR *pi) {
-	if (pi->swapchainCount != 1 || pi->pSwapchains[0] != kSwapchain) return S.rPresent(q, pi);
-	uint32_t i = pi->pImageIndices[0];
-	Buffer &b = S.buffers[i];
-	vkResetFences(S.dev, 1, &b.fence);
-	std::vector<VkPipelineStageFlags> stages(pi->waitSemaphoreCount, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT);
-	VkSubmitInfo si{ VK_STRUCTURE_TYPE_SUBMIT_INFO };
-	si.waitSemaphoreCount = pi->waitSemaphoreCount; si.pWaitSemaphores = pi->pWaitSemaphores; si.pWaitDstStageMask = stages.data();
-	VkResult r = vkQueueSubmit(q, 1, &si, b.fence);
-	if (r != VK_SUCCESS) return r;
-	std::lock_guard<std::mutex> lk(S.m);
-	if (!S.worker.joinable()) { S.stopping = false; S.worker = std::thread(worker); }
-	S.jobs.push_back(i);
-	S.cv.notify_all();
-	if (pi->pResults) pi->pResults[0] = VK_SUCCESS;
-	return VK_SUCCESS;
-}
-static VKAPI_ATTR void VKAPI_CALL DestroySurface(VkInstance inst, VkSurfaceKHR s, const VkAllocationCallbacks *a) {
-	if (s != kSurface) { S.rDestroySurface(inst, s, a); return; }
-	freeBuffers();
 }
 
 }  // namespace easypsp_drm
@@ -359,6 +270,10 @@ bool EasypspDrm_Open(int screen) {
 	if (S.fd < 0) { fprintf(stderr, "EASYPSP_DRM cannot open card0\n"); closeDrm(); return false; }
 	auto master = fn<int(*)(int)>("drmSetMaster");
 	auto until = std::chrono::steady_clock::now() + std::chrono::seconds(5);
+	if (!master) { closeDrm(); return false; }
+	S.connector = 0;
+	S.crtc = 0;
+	S.saved = {};
 	int tries = 0;
 	while (master(S.fd)) {
 		if (std::chrono::steady_clock::now() > until) { fprintf(stderr, "EASYPSP_DRM master busy\n"); closeDrm(); return false; }
@@ -372,6 +287,10 @@ bool EasypspDrm_Open(int screen) {
 	auto freeenc = fn<void(*)(drmModeEncoder *)>("drmModeFreeEncoder");
 	auto getcrtc = fn<drmModeCrtc *(*)(int, uint32_t)>("drmModeGetCrtc");
 	auto freecrtc = fn<void(*)(drmModeCrtc *)>("drmModeFreeCrtc");
+	if (!getres || !freeres || !getcon || !freecon || !getenc || !freeenc || !getcrtc || !freecrtc) {
+		closeDrm();
+		return false;
+	}
 	const unsigned wantId = S.screen == 1 ? 1 : 2;   // DSI-1 = bottom, DSI-2 = top
 	drmModeRes *r = getres(S.fd);
 	if (!r) { closeDrm(); return false; }
@@ -399,29 +318,123 @@ bool EasypspDrm_Open(int screen) {
 	return true;
 }
 
-bool EasypspDrm_Active() { return easypsp_drm::S.enabled; }
-void EasypspDrm_Size(int *w, int *h) { *w = easypsp_drm::S.mode.hdisplay; *h = easypsp_drm::S.mode.vdisplay; }
-VkSurfaceKHR EasypspDrm_Surface() { return easypsp_drm::kSurface; }
-
-void EasypspDrm_InstallInstanceFunctions() {
-	using namespace easypsp_drm;
-	if (!S.enabled) return;
-	S.rSupport = vkGetPhysicalDeviceSurfaceSupportKHR; vkGetPhysicalDeviceSurfaceSupportKHR = Support;
-	S.rCaps = vkGetPhysicalDeviceSurfaceCapabilitiesKHR; vkGetPhysicalDeviceSurfaceCapabilitiesKHR = Caps;
-	S.rFormats = vkGetPhysicalDeviceSurfaceFormatsKHR; vkGetPhysicalDeviceSurfaceFormatsKHR = Formats;
-	S.rModes = vkGetPhysicalDeviceSurfacePresentModesKHR; vkGetPhysicalDeviceSurfacePresentModesKHR = Modes;
-	S.rCreate = vkCreateSwapchainKHR; vkCreateSwapchainKHR = CreateSwapchain;
-	S.rDestroy = vkDestroySwapchainKHR; vkDestroySwapchainKHR = DestroySwapchain;
-	S.rImages = vkGetSwapchainImagesKHR; vkGetSwapchainImagesKHR = Images;
-	S.rAcquire = vkAcquireNextImageKHR; vkAcquireNextImageKHR = Acquire;
-	S.rPresent = vkQueuePresentKHR; vkQueuePresentKHR = Present;
-	S.rDestroySurface = vkDestroySurfaceKHR; vkDestroySurfaceKHR = DestroySurface;
-	fprintf(stderr, "EASYPSP_DRM Vulkan surface/swapchain functions replaced\n");
-}
-
 void EasypspDrm_Close() {
 	using namespace easypsp_drm;
 	if (!S.lib) return;
 	freeBuffers();
+	auxClose();
 	closeDrm();
 }
+
+bool EasypspDrm_GameOnBottom() { return easypsp_drm::S.screen == 1; }
+
+EasypspAuxFrameStatus EasypspDrm_AuxBegin(EasypspAuxSurface *surface) {
+	using namespace easypsp_drm;
+	if (!S.enabled || !auxOpen() || !drainEvents(0, true)) return EasypspAuxFrameStatus::Unavailable;
+	if (aux.pending.load()) return EasypspAuxFrameStatus::Pending;
+	if (aux.submitted >= 0) {
+		aux.visible = aux.submitted;
+		aux.submitted = -1;
+	}
+	const int index = aux.visible == 0 ? 1 : 0;
+	const auto &frame = aux.frames[index];
+	*surface = {frame.pixels, aux.mode.hdisplay, aux.mode.vdisplay, static_cast<int>(frame.pitch), index};
+	return EasypspAuxFrameStatus::Ready;
+}
+
+void EasypspDrm_AuxSubmit(int index) {
+	using namespace easypsp_drm;
+	if (!aux.available || index < 0 || index >= static_cast<int>(aux.frames.size())) return;
+	if (!aux.wasSet) {
+		auto set = fn<decltype(&drmModeSetCrtc)>("drmModeSetCrtc");
+		if (!set || set(S.fd, aux.crtc, aux.frames[index].fb, 0, 0, &aux.connector, 1, &aux.mode)) {
+			fprintf(stderr, "EASYPSP_DUO modeset failed errno=%d\n", errno);
+			aux.available = false;
+			return;
+		}
+		aux.wasSet = true;
+		aux.visible = index;
+	} else {
+		auto flip = fn<decltype(&drmModePageFlip)>("drmModePageFlip");
+		aux.pending.store(true);
+		if (!flip || flip(S.fd, aux.crtc, aux.frames[index].fb, DRM_MODE_PAGE_FLIP_EVENT, &aux.pending)) {
+			aux.pending.store(false);
+			return;
+		}
+		aux.submitted = index;
+	}
+	if (!aux.lit) auxPower(true);
+}
+
+void EasypspDrm_AuxDark() {
+	using namespace easypsp_drm;
+	if (aux.lit) auxPower(false);
+}
+
+float EasypspDrm_DisplayMode(int *width, int *height) {
+	const auto &mode = easypsp_drm::S.mode;
+	*width = mode.hdisplay;
+	*height = mode.vdisplay;
+	if (mode.clock && mode.htotal && mode.vtotal) {
+		double hz = mode.clock * 1000.0 / mode.htotal / mode.vtotal;
+		if (mode.flags & DRM_MODE_FLAG_INTERLACE) hz *= 2.0;
+		if (mode.flags & DRM_MODE_FLAG_DBLSCAN) hz /= 2.0;
+		if (mode.vscan > 1) hz /= mode.vscan;
+		if (hz >= 1.0 && hz <= 1000.0) return static_cast<float>(hz);
+	}
+	return mode.vrefresh >= 1 && mode.vrefresh <= 1000 ? static_cast<float>(mode.vrefresh) : 60.0f;
+}
+
+namespace easypsp_drm {
+
+class Presentation final : public VulkanPresentation {
+public:
+	void Destroy(VulkanContext *) override {
+		freeBuffers();
+	}
+
+	VkResult AcquireNextImage(VulkanContext *vulkan, VkSemaphore semaphore, uint32_t *index) override {
+		uint32_t image;
+		{
+			std::unique_lock<std::mutex> lock(S.m);
+			image = S.nextAcquire;
+			if (!S.freed.wait_for(lock, std::chrono::seconds(2), [&] { return !S.inUse[image] || S.failed; }))
+				return VK_TIMEOUT;
+			if (S.failed) return VK_ERROR_SURFACE_LOST_KHR;
+			S.inUse[image] = true;
+			S.nextAcquire = (image + 1) % S.buffers.size();
+		}
+		*index = image;
+		if (!semaphore) return VK_SUCCESS;
+		VkSubmitInfo submit{VK_STRUCTURE_TYPE_SUBMIT_INFO};
+		submit.signalSemaphoreCount = 1;
+		submit.pSignalSemaphores = &semaphore;
+		return vkQueueSubmit(vulkan->GetGraphicsQueue(), 1, &submit, VK_NULL_HANDLE);
+	}
+
+	VkResult QueuePresent(VulkanContext *, VkQueue queue, uint32_t index, VkSemaphore semaphore) override {
+		Buffer &buffer = S.buffers[index];
+		VkResult result = vkResetFences(S.dev, 1, &buffer.fence);
+		if (result != VK_SUCCESS) return result;
+		VkPipelineStageFlags stage = VK_PIPELINE_STAGE_ALL_COMMANDS_BIT;
+		VkSubmitInfo submit{VK_STRUCTURE_TYPE_SUBMIT_INFO};
+		submit.waitSemaphoreCount = semaphore ? 1 : 0;
+		submit.pWaitSemaphores = &semaphore;
+		submit.pWaitDstStageMask = &stage;
+		result = vkQueueSubmit(queue, 1, &submit, buffer.fence);
+		if (result != VK_SUCCESS) return result;
+		std::lock_guard<std::mutex> lock(S.m);
+		if (!S.worker.joinable()) S.worker = std::thread(worker);
+		S.jobs.push_back(index);
+		S.cv.notify_all();
+		return VK_SUCCESS;
+	}
+
+	uint32_t GetImageCount() const override { return static_cast<uint32_t>(S.buffers.size()); }
+	VkImage GetImage(uint32_t index) const override { return S.buffers[index].image; }
+	VkExtent2D GetExtent() const override { return {S.mode.hdisplay, S.mode.vdisplay}; }
+	VkFormat GetFormat() const override { return VK_FORMAT_R8G8B8A8_UNORM; }
+	VkImageLayout GetPresentLayout() const override { return VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL; }
+};
+
+}  // namespace easypsp_drm

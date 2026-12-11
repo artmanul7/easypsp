@@ -8,7 +8,7 @@
 
 namespace easypsp_controls_help {
 
-inline void Add(UI::ViewGroup *parent) {
+inline UI::View *Add(UI::ViewGroup *parent) {
 	using namespace UI;
 	auto dialog = GetI18NCategory(I18NCat::DIALOG);
 	auto *help = new LinearLayout(ORIENT_VERTICAL, new LinearLayoutParams(FILL_PARENT, WRAP_CONTENT, Margins(12, 4, 12, 8)));
@@ -17,14 +17,14 @@ inline void Add(UI::ViewGroup *parent) {
 		dialog->T("EasyPSP exit hint", "Quit: choose Exit in the main menu. In a game, hold Select and press Menu (F)."),
 		dialog->T("EasyPSP brightness hint", "Brightness in game: Select + Up raises it. Select + Down lowers it."),
 		dialog->T("EasyPSP D-Pad hint", "Swap the stick and D-Pad in Settings > Controls."),
-		dialog->T("EasyPSP screen hint", "Choose the top or bottom screen in Settings > Graphics > EasyPSP."),
+		dialog->T("EasyPSP screen hint", "Choose the game screen or turn off the other screen in Settings > Duo and Aspect Ratio."),
 	}) {
 		auto *text = new TextView(line, new LinearLayoutParams(FILL_PARENT, WRAP_CONTENT));
 		text->SetTextSize(TextSize::Small)->SetWordWrap();
 		text->SetShadow(true);
 		help->Add(text);
 	}
-	parent->Add(help);
+	return parent->Add(help);
 }
 
 class FirstRunPopup final : public UI::PopupScreen {

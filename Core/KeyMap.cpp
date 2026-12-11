@@ -36,7 +36,7 @@
 #include "Core/HLE/sceUtility.h"
 #include "Core/HLE/sceCtrl.h"   // psp keys
 #include "Core/Config.h"
-#include "Core/KeyMap.h"
+#include "Core/EasypspBindAll.h"
 #include "Core/KeyMapDefaults.h"
 
 namespace KeyMap {
@@ -129,6 +129,47 @@ static void RemoveKeyboardLetterKeys(std::vector<InputMapping> &mappings) {
 	mappings = result;
 }
 
+// Only single buttons from the built-in SDL pad can operate the handheld menus.
+static bool MatchesPadButton(const std::vector<InputMapping> &keys, int code) {
+	return std::any_of(keys.begin(), keys.end(), [code](const InputMapping &key) {
+		return (key.deviceId == DEVICE_ID_PAD_0 || key.deviceId == DEVICE_ID_ANY) && key.keyCode == code;
+	});
+}
+
+static bool SeparateMenuButtons(const std::vector<InputMapping> &cross, const std::vector<InputMapping> &circle) {
+	bool hasCross = false, hasCircle = false;
+	for (int code : {NKCODE_BUTTON_1, NKCODE_BUTTON_2, NKCODE_BUTTON_3, NKCODE_BUTTON_4,
+			NKCODE_BUTTON_5, NKCODE_BUTTON_6, NKCODE_BUTTON_9, NKCODE_BUTTON_10,
+			NKCODE_BUTTON_THUMBL, NKCODE_BUTTON_THUMBR}) {
+		bool x = MatchesPadButton(cross, code);
+		bool o = MatchesPadButton(circle, code);
+		if (x && o)
+			return false;
+		hasCross |= x;
+		hasCircle |= o;
+	}
+	return hasCross && hasCircle;
+}
+
+bool ApplyEasypspBindAll(const std::map<int, MultiInputMapping> &draft, bool replace) {
+	std::lock_guard<std::recursive_mutex> guard(g_controllerMapLock);
+	auto menuKeys = [&](int btn) {
+		std::vector<InputMapping> keys;
+		if (!replace)
+			SingleInputMappingFromPspButton(btn, &keys, true);
+		auto it = draft.find(btn);
+		if (it != draft.end() && it->second.mappings.size() == 1)
+			keys.push_back(it->second.mappings[0]);
+		return keys;
+	};
+	if (!SeparateMenuButtons(menuKeys(CTRL_CROSS), menuKeys(CTRL_CIRCLE)))
+		return false;
+	for (const auto &[btn, key] : draft)
+		SetInputMapping(btn, key, replace);
+	UpdateNativeMenuKeys();
+	return true;
+}
+
 // TODO: This is such a mess...
 void UpdateNativeMenuKeys() {
 	std::vector<InputMapping> confirmKeys, cancelKeys;
@@ -160,6 +201,20 @@ void UpdateNativeMenuKeys() {
 	rightKeys.push_back(InputMapping(DEVICE_ID_ANY, NKCODE_DPAD_RIGHT));
 #endif
 
+	// Keep manual game bindings intact, including old profiles with no working menu pair.
+	if (!SeparateMenuButtons(confirmKeys, cancelKeys)) {
+		auto reserve = [](std::vector<InputMapping> &keys, int own, int opposite) {
+			keys.erase(std::remove_if(keys.begin(), keys.end(), [opposite](const InputMapping &key) {
+				return (key.deviceId == DEVICE_ID_PAD_0 || key.deviceId == DEVICE_ID_ANY) && key.keyCode == opposite;
+			}), keys.end());
+			InsertIntoVector(&keys, InputMapping(DEVICE_ID_PAD_0, own));
+		};
+		int confirm = confirmWithCross ? NKCODE_BUTTON_2 : NKCODE_BUTTON_3;
+		int back = confirmWithCross ? NKCODE_BUTTON_3 : NKCODE_BUTTON_2;
+		reserve(confirmKeys, confirm, back);
+		reserve(cancelKeys, back, confirm);
+	}
+
 	// Push several hard-coded keys before submitting to native.
 	const InputMapping hardcodedConfirmKeys[] = {
 		InputMapping(DEVICE_ID_KEYBOARD, NKCODE_SPACE),
@@ -186,7 +241,8 @@ void UpdateNativeMenuKeys() {
 		InsertIntoVector(&cancelKeys, hardcodedCancelKeys[i]);
 	}
 	if (!HasMainButtonMapping(cancelKeys)) {
-		confirmKeys.push_back(InputMapping(DEVICE_ID_ANY, confirmWithCross ? NKCODE_BUTTON_A : NKCODE_BUTTON_B));
+		// This used to push the confirm button into confirmKeys - wrong list, wrong button.
+		cancelKeys.push_back(InputMapping(DEVICE_ID_ANY, confirmWithCross ? NKCODE_BUTTON_B : NKCODE_BUTTON_A));
 	}
 
 	const InputMapping hardcodedInfoKeys[] = {
@@ -471,6 +527,7 @@ const KeyMap_IntStrPair psp_button_names[] = {
 	{CTRL_SELECT, "Select"},
 	{CTRL_LTRIGGER, "L"},
 	{CTRL_RTRIGGER, "R"},
+	{CTRL_HOME, "Home"},
 
 	{VIRTKEY_AXIS_Y_MAX, "An.Up"},
 	{VIRTKEY_AXIS_Y_MIN, "An.Down"},
@@ -515,6 +572,7 @@ const KeyMap_IntStrPair psp_button_names[] = {
 	{VIRTKEY_TEXTURE_REPLACE, "Texture Replacement"},
 	{VIRTKEY_SCREENSHOT, "Screenshot"},
 	{VIRTKEY_MUTE_TOGGLE, "Mute toggle"},
+	{VIRTKEY_CREATE_FRAME_DUMP, "Create frame dump"},
 
 #ifdef OPENXR
 	{VIRTKEY_VR_CAMERA_ADJUST, "VR camera adjust"},
@@ -539,7 +597,6 @@ const KeyMap_IntStrPair psp_button_names[] = {
 	{VIRTKEY_AXIS_RIGHT_X_MIN, "RightAn.Left"},
 	{VIRTKEY_AXIS_RIGHT_X_MAX, "RightAn.Right"},
 
-	{CTRL_HOME, "Home"},
 	{CTRL_HOLD, "Hold"},
 	{CTRL_WLAN, "Wlan"},
 	{CTRL_REMOTE_HOLD, "Remote hold"},
@@ -614,6 +671,17 @@ bool InputMappingToPspButton(const InputMapping &mapping, std::vector<int> *pspB
 		}
 	}
 	return found;
+}
+
+void GetAllComboMappingsNoLock(std::vector<MultiInputMapping> *combos) {
+	combos->clear();
+	for (const auto &iter : g_controllerMap) {
+		for (const auto &mapping : iter.second) {
+			if (mapping.mappings.size() > 1) {
+				combos->push_back(mapping);
+			}
+		}
+	}
 }
 
 // This is the main workhorse of the ControlMapper.
@@ -751,6 +819,7 @@ void DeleteNthMapping(int key, int number) {
 		if (number < iter->second.size()) {
 			iter->second.erase(iter->second.begin() + number);
 			g_controllerMapGeneration++;
+			UpdateNativeMenuKeys();
 		}
 	}
 }
@@ -827,6 +896,30 @@ void RestoreDefault() {
 #endif
 }
 
+static InputDeviceID g_legacyAxisRemapDevice = DEVICE_ID_DEFAULT;
+static std::vector<AxisRemap> g_legacyAxisRemaps;
+
+void SetLegacyAxisRemap(InputDeviceID deviceId, const AxisRemap *remaps, size_t count) {
+	g_legacyAxisRemapDevice = deviceId;
+	g_legacyAxisRemaps.assign(remaps, remaps + count);
+}
+
+static void ApplyLegacyAxisRemap(MultiInputMapping *input) {
+	for (InputMapping &mapping : input->mappings) {
+		if (mapping.deviceId != g_legacyAxisRemapDevice || !mapping.IsAxis()) {
+			continue;
+		}
+		int direction;
+		const int axis = mapping.Axis(&direction);
+		for (const AxisRemap &remap : g_legacyAxisRemaps) {
+			if (axis == remap.from) {
+				mapping = InputMapping(mapping.deviceId, remap.to, direction);
+				break;
+			}
+		}
+	}
+}
+
 // TODO: Make the ini format nicer.
 void LoadFromIni(IniFile &file) {
 	std::lock_guard<std::recursive_mutex> guard(g_controllerMapLock);
@@ -856,6 +949,7 @@ static void ApplyControlMappings(IniFile &file) {
 			if (input.empty()) {
 				continue;  // eat empty mappings, however they arose, so they can't keep haunting us.
 			}
+			ApplyLegacyAxisRemap(&input);
 			SetInputMapping(psp_button_names[i].key, input, false);
 			for (auto mapping : input.mappings) {
 				g_seenDeviceIds.insert(mapping.deviceId);
@@ -890,6 +984,7 @@ void ClearAllMappings() {
 	std::lock_guard<std::recursive_mutex> guard(g_controllerMapLock);
 	g_controllerMap.clear();
 	g_controllerMapGeneration++;
+	UpdateNativeMenuKeys();
 }
 
 bool IsNvidiaShield(std::string_view name) {
