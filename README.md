@@ -1,199 +1,113 @@
 <p align="center"><img src="media/easypsp-logo.png" width="180" alt="EasyPSP logo"></p>
 
-<h1 align="center">EasyPSP</h1>
+<h1 align="center">EasyPSP 0.0.5</h1>
 
-<p align="center"><b>A ready-to-play PPSSPP for BananaOS: the right GPU driver, Vulkan, both screens, handheld controls, one-file install.</b></p>
+**English** · [Русский](README.ru.md) · [简体中文](README.zh-CN.md)
 
-**[EasyPSP 0.0.5 for BananaOS](https://github.com/artmanul7/easypsp/releases/tag/v0.0.5)** · [Install and update](https://github.com/artmanul7/easypsp/tree/release/0.0.5#install-or-update) · [Performance tests](https://github.com/artmanul7/easypsp/blob/release/0.0.5/bananaos/PERFORMANCE-0.0.5.md)
+**Play PSP games on the Anbernic RG DS and RG DS Plus with BananaOS.** EasyPSP is based on [PPSSPP 2.0](https://github.com/hrydgard/ppsspp). Use either screen for the game and the other for touch controls, a live map or battle stats. Supported editions can fill a **4:3** screen using patches downloaded inside EasyPSP.
+
+[Release notes](https://github.com/artmanul7/easypsp/releases/tag/v0.0.5) · [Installer](https://github.com/artmanul7/easypsp/releases/download/v0.0.5/Install-EasyPSP.sh) · [Performance tests](https://github.com/artmanul7/easypsp/blob/v0.0.5/bananaos/PERFORMANCE-0.0.5.md) · [Source code](https://github.com/artmanul7/easypsp/tree/v0.0.5) · [Report a problem](https://github.com/artmanul7/easypsp/issues)
+
+## Install or update
+
+Both models use the same package. It requires 64-bit ARM BananaOS with kernel `7.2.7-banana` for the bundled Mali GPU module.
+
+- **New installation** — connect to Wi-Fi, install EasyPSP from the BananaOS Store if listed, then open **Apps → EasyPSP**.
+- **Manual installation** — copy [Install-EasyPSP.sh](https://github.com/artmanul7/easypsp/releases/download/v0.0.5/Install-EasyPSP.sh) to `BANANA/store/tiles` and run **Apps → Install-EasyPSP** with Wi-Fi on. When it finishes, open **Apps → EasyPSP**.
+- **Games** — put your own `.iso`, `.cso` or `.chd` images in `BANANA/roms/psp`. On the handheld, browse to `/data/roms/psp`.
+- **Updating** — save in-game first. Open **Settings → System → EasyPSP → Check for updates**, choose **Install the new version**, then **Restart EasyPSP**. Stable updates reuse your settings, controls and saves. Save states may vary in compatibility.
 
 ## Two screens in action
 
 <p align="center">
-  <a href="https://raw.githubusercontent.com/artmanul7/easypsp/3c9d36cf82158bba62b9ce138aaebdd99c0fc7ae/bananaos/gallery/jeanne-darc.png"><img src="https://raw.githubusercontent.com/artmanul7/easypsp/3c9d36cf82158bba62b9ce138aaebdd99c0fc7ae/bananaos/gallery/jeanne-darc.png" width="32%" alt="Jeanne d’Arc in 4:3 above a panel showing ally and enemy HP and MP"></a>
-  <a href="https://raw.githubusercontent.com/artmanul7/easypsp/3c9d36cf82158bba62b9ce138aaebdd99c0fc7ae/bananaos/gallery/gta-lcs.png"><img src="https://raw.githubusercontent.com/artmanul7/easypsp/3c9d36cf82158bba62b9ce138aaebdd99c0fc7ae/bananaos/gallery/gta-lcs.png" width="28%" alt="GTA Liberty City Stories in 4:3 with a full map on the lower screen"></a>
-  <a href="https://raw.githubusercontent.com/artmanul7/easypsp/3c9d36cf82158bba62b9ce138aaebdd99c0fc7ae/bananaos/gallery/ghost-of-sparta.png"><img src="https://raw.githubusercontent.com/artmanul7/easypsp/3c9d36cf82158bba62b9ce138aaebdd99c0fc7ae/bananaos/gallery/ghost-of-sparta.png" width="36%" alt="God of War Ghost of Sparta in widescreen above the dark Dashboard"></a>
+  <a href="https://raw.githubusercontent.com/artmanul7/easypsp/3c9d36cf82158bba62b9ce138aaebdd99c0fc7ae/bananaos/gallery/jeanne-darc.png"><img src="https://raw.githubusercontent.com/artmanul7/easypsp/3c9d36cf82158bba62b9ce138aaebdd99c0fc7ae/bananaos/gallery/jeanne-darc.png" width="32%" alt="Jeanne d’Arc in 4:3 above ally and enemy stats"></a>
+  <a href="https://raw.githubusercontent.com/artmanul7/easypsp/3c9d36cf82158bba62b9ce138aaebdd99c0fc7ae/bananaos/gallery/gta-lcs.png"><img src="https://raw.githubusercontent.com/artmanul7/easypsp/3c9d36cf82158bba62b9ce138aaebdd99c0fc7ae/bananaos/gallery/gta-lcs.png" width="28%" alt="GTA Liberty City Stories above the live map"></a>
+  <a href="https://raw.githubusercontent.com/artmanul7/easypsp/3c9d36cf82158bba62b9ce138aaebdd99c0fc7ae/bananaos/gallery/ghost-of-sparta.png"><img src="https://raw.githubusercontent.com/artmanul7/easypsp/3c9d36cf82158bba62b9ce138aaebdd99c0fc7ae/bananaos/gallery/ghost-of-sparta.png" width="36%" alt="God of War with the dark Dashboard"></a>
 </p>
 
-**Jeanne d’Arc** and **GTA: Liberty City Stories** fill the top screen in **4:3**. The second screen shows battle stats or a live map. **God of War: Ghost of Sparta** keeps the original PSP widescreen view with the **Dashboard** below. The GTA photo shows an earlier build. Version 0.0.5 removed the yellow trail.
+**Jeanne d’Arc** and **GTA: Liberty City Stories** run in 4:3 with battle stats and a live map below. The GTA photo predates 0.0.5, which removed the yellow trail. **God of War: Ghost of Sparta** keeps the original PSP widescreen view with the Dashboard underneath.
 
 <p align="center">
-  <a href="https://raw.githubusercontent.com/artmanul7/easypsp/3c9d36cf82158bba62b9ce138aaebdd99c0fc7ae/bananaos/gallery/dashboard-light.png"><img src="https://raw.githubusercontent.com/artmanul7/easypsp/3c9d36cf82158bba62b9ce138aaebdd99c0fc7ae/bananaos/gallery/dashboard-light.png" width="48%" alt="Light Dashboard showing The Sims 2 artwork and touch controls"></a>
-  <a href="https://raw.githubusercontent.com/artmanul7/easypsp/3c9d36cf82158bba62b9ce138aaebdd99c0fc7ae/bananaos/gallery/lumines.png"><img src="https://raw.githubusercontent.com/artmanul7/easypsp/3c9d36cf82158bba62b9ce138aaebdd99c0fc7ae/bananaos/gallery/lumines.png" width="48%" alt="Lumines companion showing the next three blocks, score, timer and board fill"></a>
+  <a href="https://raw.githubusercontent.com/artmanul7/easypsp/3c9d36cf82158bba62b9ce138aaebdd99c0fc7ae/bananaos/gallery/dashboard-light.png"><img src="https://raw.githubusercontent.com/artmanul7/easypsp/3c9d36cf82158bba62b9ce138aaebdd99c0fc7ae/bananaos/gallery/dashboard-light.png" width="48%" alt="Light Dashboard for The Sims 2"></a>
+  <a href="https://raw.githubusercontent.com/artmanul7/easypsp/3c9d36cf82158bba62b9ce138aaebdd99c0fc7ae/bananaos/gallery/lumines.png"><img src="https://raw.githubusercontent.com/artmanul7/easypsp/3c9d36cf82158bba62b9ce138aaebdd99c0fc7ae/bananaos/gallery/lumines.png" width="48%" alt="Lumines block preview and score"></a>
 </p>
 
-**The Sims 2** shows the light Dashboard with touch controls. **Lumines** shows the next three blocks and the score. These two examples were rendered on PC using the 0.0.5 second-screen code and sample data.
+The light **Dashboard** with The Sims 2 and the **Lumines** companion showing the next three blocks. Both previews use the 0.0.5 renderer on PC with sample data. Select an image for full size.
 
-Open **Settings → Duo and Aspect Ratio** to choose a second-screen view or find 4:3 patches for supported editions. Select any image to see it full size.
+## Set up the second screen
 
----
+Open **Settings → Duo and Aspect Ratio**.
 
-## Earlier releases
+- **Screen** selects the game display. Save before confirming the restart. Adjust **Top screen brightness** and **Bottom screen brightness** independently. Choose **System** to follow BananaOS.
+- **Second screen view** sets the default for all games. **Dashboard** offers pause, fast-forward, save slots, load and other controls. **Game companion** shows game-specific information for supported editions. Switch views in the pause menu for the current session.
+- **How Duo Works** lists all 11 supported games, disc IDs and revisions. Other editions use the Dashboard. On RG DS Plus the top screen is view-only. Keep the Dashboard on the bottom for touch controls.
+- Turn off **Use second screen** to use one display. The on-screen keyboard for EasyPSP text fields then opens on the game screen.
 
-The original notes below describe the older code on this branch. See the [0.0.5 release branch](https://github.com/artmanul7/easypsp/tree/release/0.0.5) for the current implementation.
+## Play in 4:3
 
-EasyPSP is a ready build of the [PPSSPP](https://github.com/hrydgard/ppsspp) emulator (v1.20.4) for BananaOS on the
-Anbernic RG DS and RG DS Plus (Rockchip RK3568, Mali G52 GPU). BananaOS has no PSP emulator of its own; EasyPSP adds one with a
-single file and everything already set up: the fast Mali Vulkan driver instead of the slower open Panfrost driver,
-the picture on the screen you choose, the buttons of the handheld mapped, brightness and quit on button combos,
-updates from inside the emulator. Like its sibling [EasyCast](https://github.com/artmanul7/easycast) (Dreamcast), it
-loads its own Vulkan driver stack (Mali userspace driver + kernel module) only for the time a game runs and gives the
-system's Panfrost driver back when you quit.
+1. Open your games folder. Go to **Settings → Duo and Aspect Ratio → Find aspect ratio patches**. Scan your library and download matching patches. **AR ↓** means available to download. **AR ✓** means ready offline.
+2. Select **Global Aspect Ratio** or override it for one game under **Game info → Aspect ratio**. Choose **Original PSP (16:9)** to restore widescreen.
+3. Patches require cheats. Other enabled cheats can also run, so check for conflicting camera codes. RetroAchievements Hardcore blocks cheats. **Remove all aspect ratio patches** clears downloaded mods and keeps your saves.
 
-## This is only the start
+See **How Duo Works** and **How Aspect Ratios Work** at the bottom of the Duo settings for setup details.
 
-EasyPSP uses the **stock PPSSPP emulator** with the handheld parts around it. **The emulator itself is not optimized
-yet**: no work on the CPU (JIT), the GPU path or the sound for this chip has been done so far.
+## Controls
 
-The plan, as it went with EasyCast (Dreamcast from about 25 to 58-60 FPS on the same handheld):
-- profile real games on the RG DS Plus and find the hot spots (CPU JIT, GPU driver calls, waits between threads);
-- optimize them one by one, measuring each change, and keep only what helps without hurting picture or accuracy;
-- tune heat and power: GPU clock from the measured frame time, the GPU sleeping between frames;
-- build with profile-guided optimization (PGO).
-
-Every change and every measurement will be documented here, including what did not work.
-
-## Please take it
-
-The goal is to share as much as possible. If you build a custom OS for low-power handhelds (ROCKNIX, Knulli, muOS,
-ArkOS, BananaOS or your own), you are welcome to ship EasyPSP as a ready PSP emulator. The way it shows the picture on
-a chosen screen of a two-screen handheld (its own Vulkan swapchain on top of DRM/KMS, see
-[docs/TECHNICAL.md](docs/TECHNICAL.md)) works for any Vulkan program on the same driver.
-
-| Document | What is inside |
+| Default control | Action |
 |---|---|
-| [docs/TECHNICAL.md](docs/TECHNICAL.md) | driver switching, two screens, the DRM swapchain, controls, files, logs, troubleshooting |
-| [docs/BUILDING.md](docs/BUILDING.md) | cross-compiling, the patch script, making a release |
-| [CHANGELOG.md](CHANGELOG.md) | what each version changed |
+| Menu (F) | Open the pause menu |
+| Select + Menu | Exit to BananaOS |
+| Select + D-pad Up / Down | Adjust game-screen brightness |
+| R2 | Fast-forward |
+| L2 | Rewind when recording is enabled |
 
-## Results
+Hold Select first for shortcuts. Remap buttons under **Settings → Controls → Control mapping**. **Fast Fwd** in the Duo settings offers **Toggle** and **Hold**. Rewind recording is off by default to save memory. Set **Settings → General → Rewind Snapshot Interval** to start recording.
 
-Measured by playing on the RG DS Plus (BananaOS 0.5.3.4), Vulkan:
+## Performance on RG DS Plus
 
-| Game | Rendering resolution | EasyPSP 0.0.1 |
-|---|---|---|
-| Tekken 6 | 2x PSP | 60 FPS |
-| Tekken 6 | 3x PSP | 45 FPS |
-| GTA: Vice City Stories | 3x PSP | 30 FPS |
-| God of War: Ghost of Sparta | 1x PSP | 48 to 50 FPS |
+**Smart Auto Frameskip** is enabled on fresh profiles. It waits for sustained speed below 90%, skips at most one frame in a row and stops after recovery. The game can keep time and audio can improve even when fewer frames are displayed. If motion looks uneven or effects flicker, try disabling it under **Settings → Graphics → Speed Hacks**. Standard Auto is also available.
 
-These numbers are stock PPSSPP speed on this handheld with the Mali Vulkan driver. Speed work on the emulator itself
-(as in EasyCast) comes next.
+| Scene | 0.0.4 | 0.0.5 · old settings | 0.0.5 · new defaults + Smart |
+|---|---:|---:|---:|
+| GTA LCS · driving + map | 23.7% / 7.23 | 100.0% / 30.04 | 100.0% / 30.04 |
+| GTA LCS · stationary + map | 100.0% / 29.95 | 100.0% / 29.95 | 100.0% / 29.95 |
+| WipEout Pure · companion | 62.8% / 37.54 | 76.8% / 46.0 | 100.0% / 34.25 |
+| God of War: Ghost of Sparta · Dashboard | 86.0% / 51.36 | 87.6% / 52.18 | 99.4% / 44.45 |
 
-## What is different from stock PPSSPP
+Each cell shows **game speed / displayed FPS**. These short tests used BananaOS 0.8.1, Vulkan 1×, both screens and a separate warm shader cache per variant. In the driving scene peak process RAM fell from 476 to 333 MiB. The [full report](https://github.com/artmanul7/easypsp/blob/v0.0.5/bananaos/PERFORMANCE-0.0.5.md) includes second-screen-off tests, memory use and trade-offs. [Download the CSV](https://raw.githubusercontent.com/artmanul7/easypsp/v0.0.5/bananaos/benchmarks-0.0.5.csv).
 
-- **Picture on the screen you choose** (top or bottom) of a two-screen handheld; the other screen is switched off.
-  Mali's own Vulkan display support only reaches the first screen, so EasyPSP presents the frames itself: GPU images
-  imported from DRM buffers, page flips in their own thread, no CPU copies.
-- **Mali Vulkan driver while a game runs**, Panfrost back when you quit (the same stack as EasyCast).
-- **Handheld controls out of the box**: the RG DS Plus buttons are mapped, Select + Menu quits, Select + Up / Down sets
-  the screen brightness, Menu opens the emulator menu. Combos do not also press their buttons alone.
-- **Swap D-Pad and analog stick** as a saved setting.
-- **Restarts done by the launcher**: switching the graphics backend or the screen starts a fresh process, so Vulkan
-  never gets stuck on OpenGL.
-- **Updates inside the emulator**: Settings → System → EasyPSP.
+RG DS Plus has 1 GB of RAM and two 1024×768 displays. RG DS has 3 GB and two 640×480 displays. The table covers Plus only. For demanding games, start at 1× and try Dashboard or a single screen. Experimental 0.75× and 0.5× resolutions may affect image quality.
 
-## New settings
+## Help and development
 
-| Setting | Where | What it does |
-|---|---|---|
-| **Screen (Top / Bottom)** | Settings → Graphics → EasyPSP | Which screen shows the game; the other one is switched off to save power. EasyPSP restarts to apply it. |
-| **Screen brightness** | Settings → Graphics → EasyPSP, or Select + Up / Down in game | Brightness of the screen the game is on, 0 = the system value. The handheld's menu keeps its own brightness. |
-| **Swap D-Pad and analog stick** | Settings → Controls | The stick works as the D-Pad and the D-Pad as the stick. |
-| **Check for updates** | Settings → System → EasyPSP | Finds and installs a new EasyPSP version from GitHub. |
+For [bug reports](https://github.com/artmanul7/easypsp/issues), include the handheld, BananaOS version, game ID and revision from **Game info**, second-screen mode and steps to reproduce. A photo of the error screen helps. Logs are in `/data/banana/easypsp/userdata/logs`.
 
-## Compatibility
+Back up `/data/banana/easypsp/userdata` before removing EasyPSP. Deleting `/data/banana/easypsp` also deletes your saves. The launcher tile is `/data/store/tiles/EasyPSP.sh`.
 
-EasyPSP needs a handheld with the **Rockchip RK3566 or RK3568** chip (four Cortex-A55 cores, Mali-G52 GPU), 64-bit
-Linux, and a GPU kernel module built for the kernel of the system. The RG DS and RG DS Plus use the same release package.
+For ports and contributions use the [0.0.5 source](https://github.com/artmanul7/easypsp/tree/v0.0.5) and [source archive](https://github.com/artmanul7/easypsp/releases/download/v0.0.5/easypsp-0.0.5-gpl-sources.tar.gz). This repository’s default branch contains older code. The [original technical notes](docs/TECHNICAL.md) and [build notes](docs/BUILDING.md) describe that earlier version. EasyPSP uses the bundled Mali Vulkan driver while running and restores Panfrost on exit.
 
-| Status | What |
-|---|---|
-| ✅ Tested | Anbernic RG DS Plus (RK3568, two screens) on BananaOS 0.5.3.4 (kernel 7.2.7-banana) |
-| ✅ Community tested | Anbernic RG DS on BananaOS 0.6.0 with the 0.0.2 test build. The menu scale and default controls were verified by Zinless. |
-| ⚠️ Same chip, untested | RG353 series, RG503, RG ARC, Powkiddy RGB30 / RK2023 / RGB10 Max 3 / RGB20SX / X55, Miyoo Flip, MiniLoong Pocket One (see the [EasyCast list](https://github.com/artmanul7/easycast#handhelds-with-the-same-chip-might-work)) |
-| ⚠️ One screen | untested |
-| ❌ Different chip | RK3326, RK3399, RK3588, Allwinner, Snapdragon, MediaTek: another GPU, the bundled driver does not fit |
+## Porting EasyPSP to other handhelds
 
-The installer and the launcher check one hard rule: the GPU module must be built for exactly the running kernel
-(`uname -r`). **Ports are welcome**: all sources are open, and results from other handhelds are welcome in Issues.
+These 28 models come from the [EasyCast porting list](https://github.com/artmanul7/easycast/blob/5b5982c1a944b2e35f7f189901ffd47ee6c14c28/README.md#porting-easycast). **EasyPSP has not been tested on them.** They are candidates for developers exploring a port. The RG DS package targets only RG DS and RG DS Plus. Check the SoC on your hardware revision, kernel module, Vulkan driver, display layout, input mappings and available RAM. Single-screen ports also need a way to disable Duo.
 
-## Requirements
+**RK3566**
 
-- BananaOS with kernel 7.2.7-banana on an RK3566/RK3568 handheld, Wi-Fi for installing and updates
-- About 150 MB free on the card
-- PSP games as `.iso`, `.cso` or `.chd` in `/data/roms/psp`
+- **Anbernic** — RG353M, RG353P, RG353PS, RG353V, RG353VS, RG503, RG ARC-D, RG ARC-S
+- **Powkiddy** — RGB10 Max 3, RGB20 Pro, RGB20SX, RGB30, RK2023, X35H, X35S, X55
+- **MINILOONG** — Pocket 1
+- **Miyoo** — Flip
+- **Game Kiddy** — GKD Mini Plus, GKD Mini Plus Classic
+- **GameMT** — E5 Plus, E6 Plus
+- **Game Console** — R40S, R46S
 
-## Known issues
+**RK3562**
 
-- Select + Menu quits only during a game; in PPSSPP's own menus use *Exit*.
-- Press Select first: if Menu is pressed first, the emulator menu opens.
-- Heavy 3D games (God of War) run below 60 FPS at 1x; use frame skipping in PPSSPP's settings if you prefer.
-- One-screen devices are untested.
+- **AISLPC** — RG52 MINI, Pocket AIS, RG43H PRO, RG43V PRO
 
-## Install
+## Credits and licensing
 
-1. Connect the handheld to Wi-Fi.
-2. Download **[Install-EasyPSP.sh](https://github.com/artmanul7/easypsp/releases/latest/download/Install-EasyPSP.sh)**
-   and put it into the **Apps** folder: `/data/store/tiles` (on the BananaOS network share: `store\tiles`).
-3. On the handheld open **Apps** and start **Install-EasyPSP**. It downloads the latest release, checks its SHA-256
-   and the kernel, installs to `/data/banana/easypsp`, adds the **EasyPSP** tile and removes itself.
-4. Put your games into `/data/roms/psp`.
+- [PPSSPP](https://github.com/hrydgard/ppsspp) by Henrik Rydgård and contributors ([original README](README-ppsspp.md)). EasyPSP is distributed under [GPL-2.0 or later](LICENSE.TXT). The bundled Mali userspace driver from [ROCKNIX/libmali](https://github.com/ROCKNIX/libmali) is covered by its own EULA in the package.
+- [PPSSPP Duo](https://github.com/mkaflowski/PPSSPP-Duo) provided companion designs and game data readers. [PPSSPP Aspect Ratio Mods](https://github.com/MarsInsanity/PPSSPP-Aspect-Ratio-Mods) provides the downloadable patches. [Peel-3DS](https://github.com/xjchan/Peel-3DS) inspired Smart Auto Frameskip.
+- [BananaOS](https://github.com/Bananalinux/BananaLinux) · [EasyCast for Dreamcast](https://github.com/artmanul7/easycast)
 
-BananaOS 0.6.0 also offers EasyPSP in the Store on the RG DS Plus. On the regular RG DS, use the installer above while the Store entry is limited to the Plus.
-
-## Update
-
-Settings → System → EasyPSP → **Check for updates** → **Install the new version** → **Restart EasyPSP**.
-EasyPSP also checks once a day at start (when online) and shows a short notice if a new version exists.
-Your settings and saves (`/data/banana/easypsp/userdata`) are never touched by updates; the previous version is kept
-until the next update.
-
-## Remove
-
-Delete the folder `/data/banana/easypsp` and the tile `/data/store/tiles/EasyPSP.sh`.
-
-## Controls (RG DS and RG DS Plus)
-
-| Buttons | Action |
-|---|---|
-| A B X Y | Circle, Cross, Triangle, Square (by position, like on a PSP) |
-| L, R | L, R |
-| Menu | Emulator menu |
-| Select + Menu | Quit |
-| Select + Up / Down | Screen brightness |
-
-Change mappings in **Settings → Controls → Control Mapping**. **Restore defaults** restores the EasyPSP handheld layout. The controls guide appears once at first launch and is always available in **Settings → System**.
-
-## Sources and licences
-
-- PPSSPP with all EasyPSP changes: **[this repository, branch `easypsp`](https://github.com/artmanul7/easypsp/tree/easypsp)** (GPL-2.0 or later).
-  The changes are marked `EASYPSP_` in the code; the original README is [README-ppsspp.md](README-ppsspp.md).
-- SDL2 (patched), `mali_kbase` module (GPL-2.0), libmali hook and kernel build inputs: `easypsp-x.y.z-gpl-sources.tar.gz` in every release.
-- Mali userspace driver: binary from Arm/Rockchip (via [ROCKNIX/libmali](https://github.com/ROCKNIX/libmali)), unchanged, under the Mali EULA included in the package.
-- PPSSPP is made by Henrik Rydgård and contributors. BananaOS by [JorreFog](https://github.com/JorreFog/BananaLinux).
-
-EasyPSP is a fan project, not affiliated with Sony. PSP is a trademark of Sony Interactive Entertainment. Bring your own games.
-
-## About
-
-AI was used during development. Bug reports and pull requests are welcome.
-
-**Keywords:** PSP emulator, PPSSPP fork, Vulkan, Mali G52, Bifrost, libmali, mali_kbase, Panfrost, RK3566, RK3568,
-Rockchip, Anbernic RG DS Plus, RG DS, RG353, RG503, Powkiddy RGB30, Miyoo Flip, dual screen handheld, DRM KMS,
-ARM64, Cortex-A55, BananaOS, retro handheld.
-
----
-
-### По-русски
-
-EasyPSP это готовый PPSSPP для BananaOS на Anbernic RG DS и RG DS Plus: с подходящим видеодрайвером (Mali Vulkan вместо
-Panfrost), выводом на выбранный экран, кнопками приставки, яркостью и обновлениями. Это только начало: сам эмулятор
-пока не оптимизировался. В планах найти горячие места на реальных играх и ускорить их, как было с EasyCast. **Установка:** подключите Wi-Fi,
-скачайте `Install-EasyPSP.sh`, положите в папку Apps (`/data/store/tiles`) и запустите его из Apps. Игры кладите в
-`/data/roms/psp`. **Обновление:** Settings → System → EasyPSP. **Удаление:** удалите папку `/data/banana/easypsp`
-и ярлык `EasyPSP.sh`. Новые настройки: выбор экрана и яркость (Settings → Graphics → EasyPSP, или Select + вверх/вниз),
-смена местами крестовины и стика (Settings → Controls). Select + Menu закрывает эмулятор, Menu открывает его меню.
-
-Буду рад, если разработчики своих прошивок возьмут EasyPSP себе как готовый эмулятор. Всё открыто.
-
-При разработке был использован ИИ.
+Thank you to the BananaOS community for testing and reporting problems. EasyPSP is an independent fan project developed with AI assistance. It is not affiliated with Sony.
