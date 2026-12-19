@@ -4,6 +4,33 @@
 
 <p align="center"><b>A ready-to-play PPSSPP for BananaOS: the right GPU driver, Vulkan, both screens, handheld controls, one-file install.</b></p>
 
+**[EasyPSP 0.0.5 for BananaOS](https://github.com/artmanul7/easypsp/releases/tag/v0.0.5)** · [Install and update](https://github.com/artmanul7/easypsp/tree/release/0.0.5#install-or-update) · [Performance tests](https://github.com/artmanul7/easypsp/blob/release/0.0.5/bananaos/PERFORMANCE-0.0.5.md)
+
+## Two screens in action
+
+<p align="center">
+  <a href="https://raw.githubusercontent.com/artmanul7/easypsp/3c9d36cf82158bba62b9ce138aaebdd99c0fc7ae/bananaos/gallery/jeanne-darc.png"><img src="https://raw.githubusercontent.com/artmanul7/easypsp/3c9d36cf82158bba62b9ce138aaebdd99c0fc7ae/bananaos/gallery/jeanne-darc.png" width="32%" alt="Jeanne d’Arc in 4:3 above a panel showing ally and enemy HP and MP"></a>
+  <a href="https://raw.githubusercontent.com/artmanul7/easypsp/3c9d36cf82158bba62b9ce138aaebdd99c0fc7ae/bananaos/gallery/gta-lcs.png"><img src="https://raw.githubusercontent.com/artmanul7/easypsp/3c9d36cf82158bba62b9ce138aaebdd99c0fc7ae/bananaos/gallery/gta-lcs.png" width="28%" alt="GTA Liberty City Stories in 4:3 with a full map on the lower screen"></a>
+  <a href="https://raw.githubusercontent.com/artmanul7/easypsp/3c9d36cf82158bba62b9ce138aaebdd99c0fc7ae/bananaos/gallery/ghost-of-sparta.png"><img src="https://raw.githubusercontent.com/artmanul7/easypsp/3c9d36cf82158bba62b9ce138aaebdd99c0fc7ae/bananaos/gallery/ghost-of-sparta.png" width="36%" alt="God of War Ghost of Sparta in widescreen above the dark Dashboard"></a>
+</p>
+
+**Jeanne d’Arc** and **GTA: Liberty City Stories** fill the top screen in **4:3**. The second screen shows battle stats or a live map. **God of War: Ghost of Sparta** keeps the original PSP widescreen view with the **Dashboard** below. The GTA photo shows an earlier build. Version 0.0.5 removed the yellow trail.
+
+<p align="center">
+  <a href="https://raw.githubusercontent.com/artmanul7/easypsp/3c9d36cf82158bba62b9ce138aaebdd99c0fc7ae/bananaos/gallery/dashboard-light.png"><img src="https://raw.githubusercontent.com/artmanul7/easypsp/3c9d36cf82158bba62b9ce138aaebdd99c0fc7ae/bananaos/gallery/dashboard-light.png" width="48%" alt="Light Dashboard showing The Sims 2 artwork and touch controls"></a>
+  <a href="https://raw.githubusercontent.com/artmanul7/easypsp/3c9d36cf82158bba62b9ce138aaebdd99c0fc7ae/bananaos/gallery/lumines.png"><img src="https://raw.githubusercontent.com/artmanul7/easypsp/3c9d36cf82158bba62b9ce138aaebdd99c0fc7ae/bananaos/gallery/lumines.png" width="48%" alt="Lumines companion showing the next three blocks, score, timer and board fill"></a>
+</p>
+
+**The Sims 2** shows the light Dashboard with touch controls. **Lumines** shows the next three blocks and the score. These two examples were rendered on PC using the 0.0.5 second-screen code and sample data.
+
+Open **Settings → Duo and Aspect Ratio** to choose a second-screen view or find 4:3 patches for supported editions. Select any image to see it full size.
+
+---
+
+## Earlier releases
+
+The original notes below describe the older code on this branch. See the [0.0.5 release branch](https://github.com/artmanul7/easypsp/tree/release/0.0.5) for the current implementation.
+
 EasyPSP is a ready build of the [PPSSPP](https://github.com/hrydgard/ppsspp) emulator (v1.20.4) for BananaOS on the
 Anbernic RG DS and RG DS Plus (Rockchip RK3568, Mali G52 GPU). BananaOS has no PSP emulator of its own; EasyPSP adds one with a
 single file and everything already set up: the fast Mali Vulkan driver instead of the slower open Panfrost driver,
