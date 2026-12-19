@@ -19,6 +19,7 @@
 #include <thread>
 
 #include "Common/Profiler/Profiler.h"
+#include "Common/EasypspMemory.h"
 
 #include "Common/Log.h"
 #include "Common/TimeUtil.h"
@@ -127,7 +128,13 @@ void GPU_Vulkan::LoadCache(const Path &filename) {
 	// First compile shaders to SPIR-V, then load the pipeline cache and recreate the pipelines.
 	// It's when recreating the pipelines that the pipeline cache is useful - in the ideal case,
 	// it can just memcpy the finished shader binaries out of the pipeline cache file.
-	bool result = ShaderManagerVulkan::LoadCacheFlags(f, &drawEngine_);
+	int64_t shaderCount = 0;
+	bool result = ShaderManagerVulkan::LoadCacheFlags(f, &drawEngine_, shaderCount);
+	deferredPreload_ = result && EasypspMemory::DeferShaders(shaderCount);
+	if (deferredPreload_) {
+		fclose(f);
+		return;  // Normal cache-miss path creates shaders and pipelines on demand.
+	}
 	if (!result) {
 		WARN_LOG(Log::G3D, "ShaderManagerVulkan failed to load cache header.");
 	}
@@ -141,7 +148,7 @@ void GPU_Vulkan::LoadCache(const Path &filename) {
 	}
 	if (result) {
 		// WARNING: See comment in LoadPipelineCache if you are tempted to flip the second parameter to true.
-		result = pipelineManager_->LoadPipelineCache(f, false, shaderManagerVulkan_, draw_, drawEngine_.GetPipelineLayout(), msaaLevel_);
+		result = pipelineManager_->LoadPipelineCache(f, false, shaderManagerVulkan_, draw_, drawEngine_.GetPipelineLayout(), msaaLevel_, deferredPreload_);
 	}
 	fclose(f);
 
@@ -155,6 +162,11 @@ void GPU_Vulkan::LoadCache(const Path &filename) {
 }
 
 void GPU_Vulkan::SaveCache(const Path &filename) {
+	if (deferredPreload_) {
+		// Do not truncate a complete disk cache to the subset used in this session.
+		g_spirvCache.SaveIfDirty();
+		return;
+	}
 	if (!g_Config.bShaderCache) {
 		INFO_LOG(Log::G3D, "Shader cache disabled. Not saving.");
 		return;

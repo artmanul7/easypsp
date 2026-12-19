@@ -359,6 +359,11 @@ public:
 
 	int iFrameSkip;
 	bool bAutoFrameSkip;
+	bool bEasypspSmartFrameskip = false;
+	bool UseSmartFrameskip() const {
+		return bEasypspSmartFrameskip && !bAutoFrameSkip && iFrameSkip == 0 &&
+			!bSkipBufferEffects && !bSoftwareRendering;
+	}
 
 	int iWindowX;
 	int iWindowY;
@@ -399,6 +404,7 @@ public:
 	int iMaxRecent;
 	int iCurrentStateSlot;
 	int iRewindSnapshotInterval;
+	bool bEasypspQuickRewind = false;
 	bool bUISound;
 	int iUISoundStyle;  // UISoundStyle
 	int iHomeScreenStyle;  // HomeScreenStyle
@@ -607,9 +613,13 @@ public:
 	// EASYPSP_CONFIG
 	int iEasypspDuoView = 0;           // Global default: game companion (0) or Dashboard (1).
 	int iEasypspScreen = 0;            // 0 = top panel, 1 = bottom (restart)
-	int iEasypspBrightness = 0;        // % of the game panel maximum, 0 = system value
+	int iEasypspTopBrightness = 0;        // Physical top, 0 = system brightness.
+	int iEasypspBottomBrightness = 0;  // Physical bottom, 0 = system brightness.
+	int iEasypspTheme = 0;            // 0 = system, 1 = Classic Dark, 2 = Classic Light.
+	int iEasypspFastFwd = 0;          // Dashboard: 0 = toggle, 1 = hold.
 	bool bEasypspDuoEnabled = true;
 	bool bEasypspSwapDpadStick = false;
+	bool bEasypspNintendoMenu = true;
 
 	bool bMouseControl;
 	bool bMouseConfine; // Trap inside the window.

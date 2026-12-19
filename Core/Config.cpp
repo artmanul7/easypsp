@@ -15,6 +15,7 @@
 // Official git repository and contact information can be found at
 // https://github.com/hrydgard/ppsspp and http://www.ppsspp.org/.
 
+#include "Common/EasypspResolution.h"
 #include <algorithm>
 #include <cstddef>
 #include <cstdlib>
@@ -134,6 +135,20 @@ std::string DefaultLangRegion() {
 	return defaultLangRegion;
 }
 
+// BananaOS sets this before starting SDL. Keep the upstream defaults elsewhere.
+static bool UseEasypspGraphicsDefaults() {
+	const char *drm = std::getenv("EASYPSP_DRM");
+	return drm && std::string_view(drm) == "1";
+}
+
+static int DefaultAnisotropyLevel() {
+	return UseEasypspGraphicsDefaults() ? 1 : 4;  // 2x / 16x (log2)
+}
+
+static int DefaultInflightFrames() {
+	return UseEasypspGraphicsDefaults() ? 3 : 2;  // Includes the frame being drawn.
+}
+
 int DefaultDepthRaster() {
 #ifdef CROSSSIMD_SLOW
 	// No SIMD acceleration for the depth rasterizer.
@@ -147,7 +162,7 @@ int DefaultDepthRaster() {
 #if PPSSPP_PLATFORM(ANDROID) || PPSSPP_PLATFORM(IOS)
 	return (int)DepthRasterMode::LOW_QUALITY;
 #else
-	return (int)DepthRasterMode::DEFAULT;
+	return (int)(UseEasypspGraphicsDefaults() ? DepthRasterMode::LOW_QUALITY : DepthRasterMode::DEFAULT);
 #endif
 
 #else
@@ -302,12 +317,27 @@ static void OnFullscreenChanged() {
 	System_ApplyFullscreenState();
 }
 
+static bool DefaultSmartFrameskip() {
+	return std::getenv("EASYPSP_DRM") != nullptr;
+}
+
+static void OnSmartFrameskipChanged() {
+	// Neither enabling nor disabling Smart should leave a fixed skip behind.
+	g_Config.iFrameSkip = 0;
+	g_Config.bAutoFrameSkip = false;
+}
+
 static void OnAutoFrameSkipChanged() {
+	if (DefaultSmartFrameskip()) {
+		g_Config.bEasypspSmartFrameskip = false;
+		g_Config.iFrameSkip = g_Config.bAutoFrameSkip ? std::max(1, g_Config.iFrameSkip) : 0;
+	}
 	g_Config.UpdateAfterSettingAutoFrameSkip();
 }
 
 static void OnSkipBufferEffectsChanged() {
 	if (g_Config.bSkipBufferEffects) {
+		g_Config.bEasypspSmartFrameskip = false;
 		g_Config.bAutoFrameSkip = false;
 	}
 	System_PostUIMessage(UIMessage::GPU_RENDER_RESIZED);
@@ -421,6 +451,7 @@ static constexpr ConfigSetting generalSettings[] = {
 	ConfigSetting("StateLoadUndoGame", SETTING(g_Config, sStateLoadUndoGame), "NA", CfgFlag::DEFAULT),
 	ConfigSetting("StateUndoLastSaveGame", SETTING(g_Config, sStateUndoLastSaveGame), "NA", CfgFlag::DEFAULT),
 	ConfigSetting("StateUndoLastSaveSlot", SETTING(g_Config, iStateUndoLastSaveSlot), -5, CfgFlag::DEFAULT), // Start with an "invalid" value
+	ConfigSetting("EasypspQuickRewind", SETTING(g_Config, bEasypspQuickRewind), false, CfgFlag::PER_GAME),
 	ConfigSetting("RewindSnapshotInterval", SETTING(g_Config, iRewindSnapshotInterval), 0, CfgFlag::PER_GAME)
 		.Label(I18NCat::SYSTEM, "Rewind Snapshot Interval").Range(0, 60).Units("seconds").ZeroLabel("Off"),
 	ConfigSetting("SaveStateSlotCount", SETTING(g_Config, iSaveStateSlotCount), 5, CfgFlag::DEFAULT)
@@ -597,6 +628,8 @@ static constexpr ConfigSetting cpuSettings[] = {
 };
 
 static int DefaultInternalResolution() {
+	if (UseEasypspGraphicsDefaults())
+		return 1;
 	// Auto on Windows and Linux, 2x on large screens and iOS, 1x elsewhere.
 #if PPSSPP_PLATFORM(ANDROID)
 	if (System_GetPropertyInt(SYSPROP_DEVICE_TYPE) == DEVICE_TYPE_VR) {
@@ -925,7 +958,7 @@ static int DefaultAnalogAltSpeedPercent() {
 
 static constexpr const char *externalDisplayNames[] = { "Show the game", "Mirror / Off" };
 static constexpr const char *gpuBackendNames[] = { "OpenGL", "Direct3D 9", "Direct3D 11", "Vulkan", "Metal" };
-static constexpr const char *internalResolutionNames[] = { "Auto (1:1)", "1x PSP", "2x PSP", "3x PSP", "4x PSP", "5x PSP", "6x PSP", "7x PSP", "8x PSP", "9x PSP", "10x PSP" };
+static constexpr const char *internalResolutionNames[] = { "0.5x PSP (240x136)", "0.75x PSP (360x204)", "Auto (1:1)", "1x PSP", "2x PSP", "3x PSP", "4x PSP", "5x PSP", "6x PSP", "7x PSP", "8x PSP", "9x PSP", "10x PSP" };
 static constexpr const char *msaaLevelNames[] = { "Off", "2x", "4x", "8x", "16x" };
 static constexpr const char *androidHwScaleNames[] = { "Native device resolution", "Same as Rendering resolution", "1x PSP", "2x PSP", "3x PSP", "4x PSP", "5x PSP" };
 static constexpr const char *frameSkipNames[] = { "Off", "1", "2", "3", "4" };
@@ -950,6 +983,8 @@ static constexpr const char *replacementTextureLoadSpeedNames[] = { "Slow (smoot
 static constexpr const char *androidFramerateModeNames[] = { "Default", "Request 60 Hz", "Force 60Hz" };
 
 static constexpr const char *duoViewNames[] = { "Game companion", "Dashboard" };
+static constexpr const char *duoThemes[] = { "System (Auto)", "Classic Dark", "Classic Light" };
+static constexpr const char *duoFastFwdNames[] = { "Toggle", "Hold" };
 static constexpr ConfigSetting graphicsSettings[] = {
 	ConfigSetting("iShowStatusFlags", SETTING(g_Config, iShowStatusFlags), 0, CfgFlag::PER_GAME),
 	ConfigSetting("GraphicsBackend", SETTING(g_Config, iGPUBackend), &DefaultGPUBackend, &GPUBackendTranslator::To, &GPUBackendTranslator::From, CfgFlag::DEFAULT | CfgFlag::REPORT)
@@ -989,7 +1024,7 @@ static constexpr ConfigSetting graphicsSettings[] = {
 	ConfigSetting("Smart2DTexFiltering", SETTING(g_Config, bSmart2DTexFiltering), false, CfgFlag::PER_GAME | CfgFlag::REPORT)
 		.Label(I18NCat::GRAPHICS, "Smart 2D texture filtering"),
 	ConfigSetting("InternalResolution", SETTING(g_Config, iInternalResolution), &DefaultInternalResolution, CfgFlag::PER_GAME | CfgFlag::REPORT)
-		.Label(I18NCat::GRAPHICS, "Rendering Resolution").Choices(internalResolutionNames).OnChanged(&OnInternalResolutionChanged),
+		.Label(I18NCat::GRAPHICS, "Rendering Resolution").Choices(internalResolutionNames, EasypspResolution::Half).OnChanged(&OnInternalResolutionChanged),
 	ConfigSetting("AndroidHwScale", SETTING(g_Config, iAndroidHwScale), 0, CfgFlag::DEFAULT)
 		.Label(I18NCat::GRAPHICS, "Display Resolution (HW scaler)").Choices(androidHwScaleNames).OnChanged(&OnAndroidHwScaleChanged),
 	ConfigSetting("HighQualityDepth", SETTING(g_Config, bHighQualityDepth), true, CfgFlag::PER_GAME | CfgFlag::REPORT),
@@ -997,6 +1032,8 @@ static constexpr ConfigSetting graphicsSettings[] = {
 		.Label(I18NCat::GRAPHICS, "Frame Skipping").Choices(frameSkipNames),
 	ConfigSetting("AutoFrameSkip", SETTING(g_Config, bAutoFrameSkip), false, CfgFlag::PER_GAME | CfgFlag::REPORT)
 		.Label(I18NCat::GRAPHICS, "Auto FrameSkip").OnChanged(&OnAutoFrameSkipChanged),
+	ConfigSetting("EasypspSmartFrameskip", SETTING(g_Config, bEasypspSmartFrameskip), &DefaultSmartFrameskip, CfgFlag::PER_GAME)
+		.Label(I18NCat::GRAPHICS, "Smart Auto Frameskip").OnChanged(&OnSmartFrameskipChanged),
 	ConfigSetting("StereoRendering", SETTING(g_Config, bStereoRendering), false, CfgFlag::PER_GAME)
 		.Label(I18NCat::GRAPHICS, "Stereo rendering"),
 	ConfigSetting("StereoToMonoShader", SETTING(g_Config, sStereoToMonoShader), "RedBlue", CfgFlag::PER_GAME),
@@ -1014,8 +1051,7 @@ static constexpr ConfigSetting graphicsSettings[] = {
 	ConfigSetting("RestartRequired", SETTING(g_Config, bRestartRequired), false, CfgFlag::DONT_SAVE),
 #endif
 
-	// Most low-performance (and many high performance) mobile GPUs do not support aniso anyway so defaulting to 4 is fine.
-	ConfigSetting("AnisotropyLevel", SETTING(g_Config, iAnisotropyLevel), 4, CfgFlag::PER_GAME)
+	ConfigSetting("AnisotropyLevel", SETTING(g_Config, iAnisotropyLevel), &DefaultAnisotropyLevel, CfgFlag::PER_GAME)
 		.Label(I18NCat::GRAPHICS, "Anisotropic Filtering").Choices(anisotropyLevelNames).OnChanged(&OnGPUConfigChanged),
 	ConfigSetting("MultiSampleLevel", SETTING(g_Config, iMultiSampleLevel), 0, CfgFlag::PER_GAME)  // Number of samples is 1 << iMultiSampleLevel
 		.Label(I18NCat::GRAPHICS, "Antialiasing (MSAA)").Choices(msaaLevelNames).OnChanged(&OnRenderResizingChanged),
@@ -1076,10 +1112,15 @@ static constexpr ConfigSetting graphicsSettings[] = {
 	ConfigSetting("EasypspDuoView", SETTING(g_Config, iEasypspDuoView), 0, CfgFlag::DEFAULT)
 		.Label(I18NCat::NONE, "Second screen view").Choices(duoViewNames),
 	ConfigSetting("EasypspScreen", SETTING(g_Config, iEasypspScreen), 0, CfgFlag::DEFAULT),
-	ConfigSetting("EasypspBrightness", SETTING(g_Config, iEasypspBrightness), 0, CfgFlag::DEFAULT),
+	ConfigSetting("EasypspTopBrightness", SETTING(g_Config, iEasypspTopBrightness), 0, CfgFlag::DEFAULT),
+	ConfigSetting("EasypspBottomBrightness", SETTING(g_Config, iEasypspBottomBrightness), 0, CfgFlag::DEFAULT),
+	ConfigSetting("EasypspTheme", SETTING(g_Config, iEasypspTheme), 0, CfgFlag::DEFAULT)
+		.Label(I18NCat::NONE, "Theme").Choices(duoThemes),
+	ConfigSetting("EasypspFastFwd", SETTING(g_Config, iEasypspFastFwd), 0, CfgFlag::DEFAULT)
+		.Label(I18NCat::NONE, "Fast Fwd").Choices(duoFastFwdNames),
 	ConfigSetting("EasypspDuoEnabled", SETTING(g_Config, bEasypspDuoEnabled), true, CfgFlag::DEFAULT)
 		.Label(I18NCat::GRAPHICS, "Use second screen"),
-	ConfigSetting("InflightFrames", SETTING(g_Config, iInflightFrames), 2, CfgFlag::DEFAULT)
+	ConfigSetting("InflightFrames", SETTING(g_Config, iInflightFrames), &DefaultInflightFrames, CfgFlag::DEFAULT)
 		.Label(I18NCat::GRAPHICS, "Buffer graphics commands").Choices(inflightFramesNames, 1),
 	ConfigSetting("RenderDuplicateFrames", SETTING(g_Config, bRenderDuplicateFrames), false, CfgFlag::PER_GAME)
 		.Label(I18NCat::GRAPHICS, "Render duplicate frames to 60hz"),
@@ -1415,6 +1456,8 @@ static constexpr ConfigSetting controlSettings[] = {
 		.Label(I18NCat::CONTROLS, "Analog stick threshold").Range(0.2f, 0.98f, 1.0f),
 
 	ConfigSetting("AllowMappingCombos", SETTING(g_Config, bAllowMappingCombos), false, CfgFlag::DEFAULT),
+	ConfigSetting("EasypspNintendoMenu", SETTING(g_Config, bEasypspNintendoMenu), false, CfgFlag::DEFAULT)
+		.Label(I18NCat::CONTROLS, "Nintendo button layout in menus").OnChanged(&OnButtonPreferenceChanged),
 	ConfigSetting("EasypspSwapDpadStick", SETTING(g_Config, bEasypspSwapDpadStick), false, CfgFlag::DEFAULT)
 		.Label(I18NCat::CONTROLS, "Swap D-Pad and analog stick"),
 	ConfigSetting("StrictComboOrder", SETTING(g_Config, bStrictComboOrder), false, CfgFlag::DEFAULT),
@@ -1852,6 +1895,15 @@ void Config::ReadAllSettings(const IniFile &iniFile) {
 			setting.ReadFromIniSection(configBlock, section, applyDefaultPerSetting);
 		}
 	}
+	// Until the profile is saved with physical keys, preserve both levels as seen on
+	// the previous game and companion panels. Explicit zero means system brightness.
+	if (const Section *graphics = iniFile.GetSection("Graphics")) {
+		const bool bottom = iEasypspScreen == 1;
+		if (!graphics->HasKey("EasypspTopBrightness"))
+			graphics->Get(bottom ? "EasypspSecondBrightness" : "EasypspBrightness", &iEasypspTopBrightness);
+		if (!graphics->HasKey("EasypspBottomBrightness"))
+			graphics->Get(bottom ? "EasypspBrightness" : "EasypspSecondBrightness", &iEasypspBottomBrightness);
+	}
 }
 
 std::string Config::GetConfigAsString() {
@@ -2226,6 +2278,9 @@ void Config::PostLoadCleanup() {
 	if (sMACAddress.length() != 17)
 		sMACAddress = CreateRandMAC();
 
+	// Respect explicit legacy fixed/Auto settings, also when opening a per-game INI.
+	if (!DefaultSmartFrameskip() || bAutoFrameSkip || iFrameSkip != 0 || bSkipBufferEffects)
+		bEasypspSmartFrameskip = false;
 	if (bAutoFrameSkip && bSkipBufferEffects) {
 		bSkipBufferEffects = false;
 	}

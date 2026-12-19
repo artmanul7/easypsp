@@ -164,7 +164,7 @@ Draw::Pipeline *CreateReadbackPipeline(Draw::DrawContext *draw, const char *tag,
 	return pipeline;
 }
 
-bool FramebufferManagerCommon::ReadbackDepthbuffer(Draw::Framebuffer *fbo, int x, int y, int w, int h, uint16_t *pixels, int pixelsStride, int destW, int destH, Draw::ReadbackMode mode) {
+bool FramebufferManagerCommon::ReadbackDepthbuffer(Draw::Framebuffer *fbo, int x, int y, int w, int h, uint16_t *pixels, int pixelsStride, int destW, int destH, Draw::ReadbackMode mode, float subnative) {
 	using namespace Draw;
 
 	if (!fbo) {
@@ -184,8 +184,10 @@ bool FramebufferManagerCommon::ReadbackDepthbuffer(Draw::Framebuffer *fbo, int x
 		convBufSize_ = bufSize;
 	}
 
-	float scaleX = (float)destW / w;
-	float scaleY = (float)destH / h;
+	// Sub-native callers pass the original PSP rectangle. Expand the whole
+	// target before reading it, including single pixels at odd offsets.
+	float scaleX = subnative < 1.0f ? 1.0f / subnative : (float)destW / w;
+	float scaleY = subnative < 1.0f ? 1.0f / subnative : (float)destH / h;
 
 	bool useColorPath = gl_extensions.IsGLES || scaleX != 1.0f || scaleY != 1.0f;
 	bool format16Bit = false;
@@ -205,6 +207,8 @@ bool FramebufferManagerCommon::ReadbackDepthbuffer(Draw::Framebuffer *fbo, int x
 		}
 
 		auto *blitFBO = GetTempFBO(TempFBO::Z_COPY, fbo->Width() * scaleX, fbo->Height() * scaleY);
+		if (!blitFBO)
+			return false;
 		draw_->BindFramebufferAsRenderTarget(blitFBO, { RPAction::DONT_CARE, RPAction::DONT_CARE, RPAction::DONT_CARE }, "ReadbackDepthbufferSync");
 		// The whole fbo is drawn, so the viewport has to cover all of it at the destination scale. Not just
 		// destW x destH, which would squeeze it whenever the read rectangle is smaller than the fbo.
@@ -237,7 +241,7 @@ bool FramebufferManagerCommon::ReadbackDepthbuffer(Draw::Framebuffer *fbo, int x
 		draw_->DrawUP(positions, 3);
 
 		copied = draw_->CopyFramebufferToMemory(blitFBO, Aspect::COLOR_BIT,
-			x * scaleX, y * scaleY, w * scaleX, h * scaleY,
+			subnative < 1.0f ? x : int(x * scaleX), subnative < 1.0f ? y : int(y * scaleY), destW, destH,
 			DataFormat::R8G8B8A8_UNORM, convBuf_, destW, mode, "ReadbackDepthbufferSync");
 
 		textureCache_->ForgetLastTexture();

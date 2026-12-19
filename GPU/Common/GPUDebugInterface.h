@@ -185,8 +185,8 @@ struct GPUDebugBuffer {
 
 	void SetIsBackbuffer(bool isBackBuffer) { isBackBuffer_ = isBackBuffer; }
 	bool IsBackBuffer() const { return isBackBuffer_; }
-	void SetScaleFactor(int scaleFactor) { scaleFactor_ = scaleFactor; }
-	int GetScaleFactor() const { return scaleFactor_; }
+	void SetScaleFactor(float scaleFactor) { scaleFactor_ = scaleFactor; }
+	float GetScaleFactor() const { return scaleFactor_; }
 
 private:
 	bool alloc_ = false;
@@ -196,7 +196,7 @@ private:
 	GPUDebugBufferFormat fmt_ = GPU_DBG_FORMAT_INVALID;
 	bool flipped_ = false;
 	bool isBackBuffer_ = false;
-	int scaleFactor_ = 0;
+	float scaleFactor_ = 0.0f;
 };
 
 // This is used to represent both pre- and post transformed vertices, so is a bit of a mess.

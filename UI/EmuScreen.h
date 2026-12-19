@@ -16,6 +16,8 @@
 // https://github.com/hrydgard/ppsspp and http://www.ppsspp.org/.
 
 #pragma once
+#include <memory>
+namespace easypsp_duo { struct SlotAction; }
 
 #include <list>
 #include <memory>
@@ -110,7 +112,7 @@ private:
 	void leaveGame();
 
 	void ProcessQueuedVKeys();
-	void ProcessVKey(VirtKey vkey, bool down);
+	void ProcessVKey(VirtKey vkey, bool down, const std::shared_ptr<easypsp_duo::SlotAction> &request = {});
 
 	bool ShouldRunEmulation(ScreenRenderMode mode) const;
 
@@ -177,7 +179,12 @@ private:
 	std::string extraAssertInfoStr_;
 
 	std::mutex queuedVirtKeysLock_;
-	std::vector<std::pair<VirtKey, bool>> queuedVirtKeys_;
+	struct QueuedKey {
+		VirtKey key;
+		bool down;
+		std::shared_ptr<easypsp_duo::SlotAction> request;
+	};
+	std::vector<QueuedKey> queuedVirtKeys_;
 
 	bool frameStep_ = false;
 #ifndef MOBILE_DEVICE

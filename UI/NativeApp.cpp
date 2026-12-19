@@ -79,6 +79,8 @@
 #include "Common/System/Request.h"
 #include "Common/System/System.h"
 #include "Common/System/OSD.h"
+#include "UI/EasypspBright.h"
+#include "UI/EasypspMenuShortcuts.h"
 #include "Common/System/NativeApp.h"
 
 #include "Common/Data/Text/I18n.h"
@@ -1784,6 +1786,22 @@ bool NativeKey(const KeyInput &key) {
 		return false;
 	}
 #endif
+
+	static const bool banana = std::getenv("EASYPSP_DRM") != nullptr;
+	if (banana && g_screenManager && key.deviceId == DEVICE_ID_PAD_0) {
+		static EasypspMenuShortcuts shortcuts;
+		const InputMode mode = g_screenManager->PassInputToMapper();
+		const int action = shortcuts.Handle(key, !(mode & (InputMode::Other | InputMode::AllKeys)));
+		if (action > 0) {
+			System_RunOnMainThread([action]() {
+				if (action == VIRTKEY_EXIT_APP)
+					System_ExitApp();
+				else
+					easypsp_bright::step(action == VIRTKEY_EASYPSP_BRIGHT_UP ? 1 : -1);
+			});
+		}
+		if (action != 0) return true;
+	}
 
 	// INFO_LOG(Log::System, "Key code: %i flags: %i", key.keyCode, key.flags);
 #if !defined(MOBILE_DEVICE)

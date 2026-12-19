@@ -7,6 +7,7 @@
 #include "Common/File/DirListing.h"
 #include "Common/File/FileUtil.h"
 #include "Common/Net/HTTPClient.h"
+#include "Common/System/System.h"
 #include "Common/Thread/ThreadUtil.h"
 #include "Common/UI/PopupScreens.h"
 #include "Common/UI/ScreenManager.h"
@@ -209,6 +210,13 @@ private:
 	void DownloadStep() {
 		auto &e = *missing_.front();
 		if (!request_) {
+			if (!System_GetPropertyBool(SYSPROP_SUPPORTS_HTTPS)) {
+				status_ = g_Config.bDisableHTTPS ? "HTTPS is disabled. Enable HTTPS and try again." :
+					"HTTPS is unavailable in this build. Check the EasyPSP installation.";
+				phase_ = Phase::Review;
+				RecreateViews();
+				return;
+			}
 			request_ = g_DownloadManager.StartDownload(Url(e), Path(), http::RequestFlags::KeepInMemory, nullptr, "easypsp-aspect");
 			return;
 		}
@@ -218,7 +226,7 @@ private:
 		request_->buffer().TakeAll(&data);
 		request_.reset();
 		if (result != 200 || !Install(e, std::move(data))) {
-			status_ = result <= 0 ? "Connection failed. Connect to Wi-Fi and retry the download." :
+			status_ = result <= 0 ? "Patch server connection failed (" + std::to_string(result) + "). Check the network and system clock." :
 				"Could not download or verify the source patch (HTTP " + std::to_string(result) + "). Retry the download.";
 			phase_ = Phase::Review;
 		} else {

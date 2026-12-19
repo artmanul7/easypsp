@@ -61,10 +61,6 @@ bool PaintCity(Canvas &ui,const PanelData &data) {
 	};
 	if(s.cityMap.bitmap && s.cityMap.tiles && s.cityMap.done){
 		ui.MapBitmap(s.cityMap.bitmap.get(),m.cx,m.cy,m.scale,m.angle,m.raster);
-		for(size_t i=1;i<data.trail.size();++i){
-			auto [ax,ay]=project(data.trail[i-1]);auto [bx,by]=project(data.trail[i]);
-			ui.Line(ax,ay,bx,by,{225,181,70},3);
-		}
 		if(data.city){
 			for(size_t i=0;i<data.city->markers.size();++i){
 				auto [x,y]=project(data.city->markers[i]);

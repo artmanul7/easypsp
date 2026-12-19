@@ -325,20 +325,7 @@ static void GTA(GameState &state, PanelData &out) {
 	const float fx = Float(matrix, 0x10), fy = Float(matrix, 0x14);
 	if (!(std::abs(x) <= 5000 && std::abs(y) <= 5000 && std::abs(fx) <= 2 && std::abs(fy) <= 2)) return;
 	out.metrics = {{"City X", StringFromFormat("%.1f", x)}, {"City Y", StringFromFormat("%.1f", y)}, {"Heading", StringFromFormat("%.0f deg", std::atan2(fx, fy) * 57.2958f)}};
-	// The yellow line records movement. A respawn or distant save starts a new trail.
-	// The original companion samples every three map pixels and breaks at sixty.
-	constexpr float mapScale = 1024.0f / 4000.0f;
-	float distance = 0.0f;
-	if (!state.trail.empty()) {
-		const Point &last = state.trail.back();
-		distance = std::hypot(last.first - x, last.second - y) * mapScale;
-		if (distance > 60.0f)
-			state.trail.clear();
-	}
-	if (state.trail.empty() || distance >= 3.0f)
-		Trail(state, out, x, y);
-	else
-		out.trail = state.trail;
+	// The companion displays radar markers and the player, without a movement trail.
 	out.city = CityData{{x, y}, std::atan2(fx, fy), {}};
 	constexpr unsigned count = 75, size = 0x50;
 	auto validBlips = [](const uint8_t *p) {
@@ -684,7 +671,6 @@ static void ReadCompanion(GameState &state, const Edition &edition, double now) 
 	case Game::Patapon: case Game::Patapon2: Drums(state, out, now); break;
 	case Game::GTA:
 		GTA(state, out);
-		if (!out.city) out.trail = state.trail;
 		break;
 	case Game::GT: GT(state, out, edition); break;
 	case Game::MGA: MGA(state, out); break;

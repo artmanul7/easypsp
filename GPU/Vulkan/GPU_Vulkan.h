@@ -83,4 +83,5 @@ private:
 	PipelineManagerVulkan *pipelineManager_;
 
 	Path shaderCachePath_;
+	bool deferredPreload_ = false;
 };

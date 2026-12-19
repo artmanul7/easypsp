@@ -15,6 +15,7 @@
 // Official git repository and contact information can be found at
 // https://github.com/hrydgard/ppsspp and http://www.ppsspp.org/.
 
+#include "Common/EasypspResolution.h"
 #include "ppsspp_config.h"
 
 #include <algorithm>
@@ -1537,13 +1538,13 @@ VirtualFramebuffer *TextureCacheCommon::SetTextureFramebuffer(const AttachCandid
 }
 
 bool TextureCacheCommon::GetFramebufferTextureDebug(const VirtualFramebuffer *vfb, RasterChannel channel, GPUDebugBuffer &buffer) {
-	u8 sf = vfb->renderScaleFactor;
+	const float sf = vfb->renderScaleFactor;
 	int x = gstate_c.curTextureXOffset * sf;
 	int y = gstate_c.curTextureYOffset * sf;
-	int desiredW = gstate.getTextureWidth(0) * sf;
-	int desiredH = gstate.getTextureHeight(0) * sf;
-	int w = std::min(desiredW, vfb->bufferWidth * sf - x);
-	int h = std::min(desiredH, vfb->bufferHeight * sf - y);
+	int desiredW = EasypspResolution::Extent(gstate.getTextureWidth(0), sf);
+	int desiredH = EasypspResolution::Extent(gstate.getTextureHeight(0), sf);
+	int w = std::min(desiredW, int(vfb->renderWidth) - x);
+	int h = std::min(desiredH, int(vfb->renderHeight) - y);
 
 	bool retval;
 	if (channel == RASTER_DEPTH) {
@@ -1685,7 +1686,7 @@ void TextureCacheCommon::LoadClut(u32 clutAddr, u32 loadBytes, GPURecord::Record
 			const int totalPixelsOffset = clutRenderOffset_ / fb_bpp;
 			const int clutYOffset = totalPixelsOffset / chosenFramebuffer->fb_stride;
 			const int clutXOffset = totalPixelsOffset % chosenFramebuffer->fb_stride;
-			const int scale = chosenFramebuffer->renderScaleFactor;
+			const float scale = chosenFramebuffer->renderScaleFactor;
 
 			// Copy the pixels to our temp clut, scaling down if needed and wrapping.
 			framebufferManager_->BlitUsingRaster(
@@ -2670,7 +2671,7 @@ void TextureCacheCommon::ApplyTextureFramebuffer(VirtualFramebuffer *framebuffer
 		int texWidth = framebuffer->bufferWidth;
 		if (needsDepthXSwizzle) {
 			texWidth = RoundToNextPowerOf2(framebuffer->bufferWidth);
-			depalWidth = texWidth * framebuffer->renderScaleFactor;
+			depalWidth = EasypspResolution::Extent(texWidth, framebuffer->renderScaleFactor);
 			gstate_c.Dirty(DIRTY_UVSCALEOFFSET);
 		}
 		// Twice as wide, so a texture stretched 2x into a 16-bit view samples one output pixel per render pixel.

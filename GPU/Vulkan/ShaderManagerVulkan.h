@@ -137,7 +137,7 @@ public:
 		return dest->Push(&uniforms_->ub_lights, sizeof(uniforms_->ub_lights), uboAlignment_, buf);
 	}
 
-	static bool LoadCacheFlags(FILE *f, DrawEngineVulkan *drawEngine);
+	static bool LoadCacheFlags(FILE *f, DrawEngineVulkan *drawEngine, int64_t &shaderCount);
 	bool LoadCache(FILE *f);
 	void SaveCache(FILE *f, DrawEngineVulkan *drawEngine);
 

@@ -312,11 +312,11 @@ void FramebufferManagerCommon::WriteStencilFromFramebufferAlpha(VirtualFramebuff
 	// Only the part the reinterprets changed: the rest of the stencil still matches its alpha.
 	const int w = dst->renderWidth;
 	const int h = dst->renderHeight;
-	const int scale = dst->renderScaleFactor;
-	const int x1 = std::clamp(dst->stencilPendingX1 * scale, 0, w);
-	const int y1 = std::clamp(dst->stencilPendingY1 * scale, 0, h);
-	const int x2 = std::clamp(dst->stencilPendingX2 * scale, 0, w);
-	const int y2 = std::clamp(dst->stencilPendingY2 * scale, 0, h);
+	const float scale = dst->renderScaleFactor;
+	const int x1 = std::clamp(int(dst->stencilPendingX1 * scale), 0, w);
+	const int y1 = std::clamp(int(dst->stencilPendingY1 * scale), 0, h);
+	const int x2 = std::clamp(int(ceilf(dst->stencilPendingX2 * scale)), 0, w);
+	const int y2 = std::clamp(int(ceilf(dst->stencilPendingY2 * scale)), 0, h);
 	if (x1 >= x2 || y1 >= y2) {
 		return;
 	}

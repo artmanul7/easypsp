@@ -34,6 +34,7 @@
 #include "ext/lua/lapi.h"
 
 #include "Common/System/System.h"
+#include "Common/EasypspMemory.h"
 #include "Common/System/Request.h"
 #include "Common/System/OSD.h"
 #include "Common/Data/Text/I18n.h"
@@ -929,7 +930,8 @@ bool PSP_InitStart(const CoreParameter &coreParam) {
 				switch (fileType) {
 				case IdentifiedFileType::PSP_ISO:
 				case IdentifiedFileType::PSP_ISO_NP:
-					loadedFile = new RamCachingFileLoader(loadedFile);
+					if (!EasypspMemory::Enabled("EASYPSP_RAM_ISO") || EasypspMemory::AllowISO(loadedFile->FileSize()))
+						loadedFile = new RamCachingFileLoader(loadedFile);
 					break;
 				default:
 					INFO_LOG(Log::Loader, "RAM caching is on, but file is not an ISO, so ignoring");

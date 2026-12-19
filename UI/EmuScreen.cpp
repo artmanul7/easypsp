@@ -15,6 +15,7 @@
 // Official git repository and contact information can be found at
 // https://github.com/hrydgard/ppsspp and http://www.ppsspp.org/.
 
+#include "Common/EasypspResolution.h"
 #include "ppsspp_config.h"
 
 #include <functional>
@@ -53,6 +54,7 @@ using namespace std::placeholders;
 #endif
 #include "UI/EasyAspectUI.h"
 #include "Core/Config.h"
+#include "Common/EasypspMemory.h"
 #include "Core/ConfigValues.h"
 #include "UI/EasypspBright.h"   // EASYPSP_EMU_INC
 #include "Core/CoreTiming.h"
@@ -88,6 +90,7 @@ using namespace std::placeholders;
 #include "UI/MainScreen.h"
 #include "UI/Background.h"
 #include "UI/EmuScreen.h"
+#include "UI/EasypspDashboardState.h"
 #include "UI/ImposeHome.h"
 #include "UI/GameBootAnimation.h"
 #include "UI/DevScreens.h"
@@ -375,10 +378,11 @@ void EmuScreen::ProcessGameBoot(const Path &filename) {
 		coreParam.renderWidth = g_display.pixel_xres;
 		coreParam.renderHeight = g_display.pixel_yres;
 	} else {
-		if (g_Config.iInternalResolution < 0)
+		if (g_Config.iInternalResolution < EasypspResolution::Half)
 			g_Config.iInternalResolution = 1;
-		coreParam.renderWidth = 480 * g_Config.iInternalResolution;
-		coreParam.renderHeight = 272 * g_Config.iInternalResolution;
+		const float scale = EasypspResolution::Scale(g_Config.iInternalResolution);
+		coreParam.renderWidth = int(480 * scale);
+		coreParam.renderHeight = int(272 * scale);
 	}
 	coreParam.pixelWidth = g_display.pixel_xres;
 	coreParam.pixelHeight = g_display.pixel_yres;
@@ -786,24 +790,30 @@ void EmuScreen::OnVKey(VirtKey virtualKeyCode, bool down) {
 	if (!IsOnTop())
 		return;
 	std::lock_guard<std::mutex> lock(queuedVirtKeysLock_);
-	queuedVirtKeys_.push_back(std::make_pair(virtualKeyCode, down));
+	auto request = down ? easypsp_duo::panelRequest : nullptr;
+	if (request) request->result = easypsp_duo::SlotAction::Result::Queued;
+	queuedVirtKeys_.push_back({virtualKeyCode, down, request});
 }
 
 void EmuScreen::ProcessQueuedVKeys() {
-	std::vector<std::pair<VirtKey, bool>> dequeued;
+	std::vector<QueuedKey> dequeued;
 	{
 		std::lock_guard<std::mutex> lock(queuedVirtKeysLock_);
 		dequeued = std::move(queuedVirtKeys_);
 		queuedVirtKeys_.clear();
 	}
 
-	for (auto iter : dequeued) {
-		ProcessVKey(iter.first, iter.second);
+	for (const auto &event : dequeued) {
+		if (event.request) {
+			event.request->result = easypsp_duo::SlotAction::Result::Blocked;
+			if (event.request->slot != SaveState::GetCurrentSlot()) continue;
+		}
+		ProcessVKey(event.key, event.down, event.request);
 	}
 }
 
 // Synchronized processing of virtkeys.
-void EmuScreen::ProcessVKey(VirtKey virtKey, bool down) {
+void EmuScreen::ProcessVKey(VirtKey virtKey, bool down, const std::shared_ptr<easypsp_duo::SlotAction> &request) {
 	auto mc = GetI18NCategory(I18NCat::MAPPABLECONTROLS);
 	auto sc = GetI18NCategory(I18NCat::SCREEN);
 
@@ -986,9 +996,20 @@ void EmuScreen::ProcessVKey(VirtKey virtKey, bool down) {
 
 	case VIRTKEY_REWIND:
 		if (down) {
+			const bool banana = EasypspMemory::Enabled("EASYPSP_DRM");
+			// A mapped trigger must be silent when recording is off. The Dashboard
+			// handles its own tap before it reaches the common virtual key path.
+			if (banana && g_Config.iRewindSnapshotInterval <= 0)
+				break;
 			if (!Achievements::WarnUserIfHardcoreModeActive(false) && !NetworkWarnUserIfOnlineAndCantSavestate() && !bootPending_) {
-				if (SaveState::CanRewind()) {
+				if (banana && !EasypspMemory::CanRestoreRewind(EasypspMemory::Available())) {
+					g_OSD.Show(OSDType::MESSAGE_WARNING, "Not enough free memory for rewind.", 3.0, "norewind");
+				} else if (SaveState::CanRewind()) {
 					SaveState::Rewind(&ShowMessageAfterSaveStateAction);
+				} else if (banana) {
+					const char *message = EasypspMemory::CanRecordRewind(EasypspMemory::Available()) ?
+						"Building rewind history. Try again shortly." : "Rewind paused. Low memory.";
+					g_OSD.Show(OSDType::MESSAGE_WARNING, message, 2.0, "norewind");
 				} else {
 					g_OSD.Show(OSDType::MESSAGE_WARNING, sc->T("norewind", "No rewind save states available"), 2.0, "norewind");
 				}
@@ -1097,14 +1118,14 @@ void EmuScreen::ProcessVKey(VirtKey virtKey, bool down) {
 	case VIRTKEY_SAVE_STATE:
 		if (down) {
 			if (!Achievements::WarnUserIfHardcoreModeActive(true) && !NetworkWarnUserIfOnlineAndCantSavestate() && !bootPending_) {
-				SaveState::SaveSlot(SaveState::GetGamePrefix(g_paramSFO), g_Config.iCurrentStateSlot, &ShowMessageAfterSaveStateAction);
+				SaveState::SaveSlot(SaveState::GetGamePrefix(g_paramSFO), g_Config.iCurrentStateSlot, easypsp_duo::WithPanelResult(&ShowMessageAfterSaveStateAction, request));
 			}
 		}
 		break;
 	case VIRTKEY_LOAD_STATE:
 		if (down) {
 			if (!Achievements::WarnUserIfHardcoreModeActive(false) && !NetworkWarnUserIfOnlineAndCantSavestate() && !bootPending_) {
-				if (g_Config.bConfirmLoadState) {
+				if (g_Config.bConfirmLoadState && !request) {
 					std::string prefix = SaveState::GetGamePrefix(g_paramSFO);
 					int slot = g_Config.iCurrentStateSlot;
 					screenManager()->push(new LoadStateConfirmScreen(prefix, slot, [prefix, slot](bool result) {
@@ -1113,7 +1134,7 @@ void EmuScreen::ProcessVKey(VirtKey virtKey, bool down) {
 						}
 					}));
 				} else {
-					SaveState::LoadSlot(SaveState::GetGamePrefix(g_paramSFO), g_Config.iCurrentStateSlot, &ShowMessageAfterSaveStateAction);
+					SaveState::LoadSlot(SaveState::GetGamePrefix(g_paramSFO), g_Config.iCurrentStateSlot, easypsp_duo::WithPanelResult(&ShowMessageAfterSaveStateAction, request));
 				}
 			}
 		}

@@ -80,11 +80,14 @@ static void flipped(int, unsigned, unsigned, unsigned, void *p) {
 	if (p) static_cast<std::atomic<bool> *>(p)->store(false);
 }
 
-static bool drainEvents(int timeoutMs, bool tryOnly) {
+static bool drainEvents(int timeoutMs, bool tryOnly, const std::atomic<bool> *waiting = nullptr) {
 	std::unique_lock<std::mutex> lock(S.events, std::defer_lock);
 	if (tryOnly) {
 		if (!lock.try_lock()) return true;
 	} else lock.lock();
+	// Both screens share one DRM fd. Another reader may have processed
+	// this flip while we were waiting for the event lock.
+	if (waiting && !waiting->load()) return true;
 	pollfd fd{S.fd, POLLIN, 0};
 	const int result = poll(&fd, 1, timeoutMs);
 	if (result < 0 && errno == EINTR) return true;
@@ -106,7 +109,7 @@ static bool waitFlip() {
 	auto until = std::chrono::steady_clock::now() + std::chrono::seconds(2);
 	while (S.pending) {
 		if (std::chrono::steady_clock::now() > until) { fprintf(stderr, "EASYPSP_DRM flip timeout\n"); S.pending = false; return false; }
-		if (!drainEvents(100, false)) { S.pending = false; return false; }
+		if (!drainEvents(100, false, &S.pending)) { S.pending = false; return false; }
 	}
 	return true;
 }

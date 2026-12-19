@@ -1,0 +1,13 @@
+scene,arm,mode,tag,seed,speed_pct,display_fps,ge50_pct,p95_ms,max_ms,ge3_refresh_pct,aux_ms_s,over100,audio_short,repeat,silence,cpu_pct,rss_mib,available_mib,vertex,fragment,temp_c
+wipe,a,companion,rcfive-09-am,rcfive-03-aw,62.78,37.54,14.53,50.0,66.7,15.74,203.3,0,0,175,0,158.6,317,422,11,21,50.0
+wipe,b,companion,rcfive-10-bm,rcfive-04-bw,76.82,46.0,0.2,33.3,50.0,0.2,15.2,0,0,110,0,178.1,306,437,11,21,53.1
+wipe,c,companion,rcfive-11-cm,rcfive-05-cw,100.03,34.25,0.27,33.4,66.6,0.53,14.4,0,0,2,0,144.2,305,442,11,21,52.5
+gow,a,dashboard,rcfive-17-am,rcfive-14-aw,86.04,51.36,0.18,33.3,66.7,0.18,65.2,0,0,70,0,141.4,451,285,9,22,56.7
+gow,b,dashboard,rcfive-15-bm,rcfive-12-bw,87.59,52.18,0.17,33.3,50.0,0.17,14.8,0,0,62,0,140.0,331,408,9,22,56.1
+gow,c,dashboard,rcfive-16-cm,rcfive-13-cw,99.41,44.45,1.43,33.4,83.3,2.45,16.4,0,0,8,0,126.3,330,382,9,22,56.1
+gta-street,a,companion,rcfive-22-am,rcfive-19-aw,23.72,7.23,89.74,166.7,183.3,89.74,842.6,68,0,208,0,113.9,476,227,10,22,54.4
+gta-street,b,companion,rcfive-23-bm,rcfive-20-bw,100.0,30.04,3.33,33.4,50.0,4.55,20.0,0,0,0,0,112.3,328,386,10,24,53.8
+gta-street,c,companion,rcfive-21-cm,rcfive-18-cw,100.0,30.04,7.25,50.0,50.0,9.06,20.3,0,0,0,0,113.0,333,387,10,24,53.1
+gta-park,a,companion,rcfive-28-am,rcfive-25-aw,100.04,29.95,11.55,50.0,50.1,13.68,32.0,0,0,0,0,104.0,343,371,10,21,55.0
+gta-park,b,companion,rcfive-27-bm,rcfive-24-bw,100.0,29.95,6.36,50.0,50.1,6.97,3.9,0,0,0,0,103.6,328,403,10,21,55.0
+gta-park,c,companion,rcfive-29-cm,rcfive-26-cw,100.0,29.95,5.15,50.0,50.1,5.15,4.0,0,0,0,0,104.5,328,381,10,21,55.0

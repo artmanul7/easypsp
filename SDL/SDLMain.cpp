@@ -63,6 +63,7 @@ SDLJoystick *joystick = NULL;
 #include "Common/GPU/Vulkan/VulkanContext.h"
 #include "Common/GPU/Vulkan/EasypspDrmApi.h"
 #include "SDL/EasypspDuo.h"
+#include "SDL/EasypspAudioRetry.h"
 #include "UI/EasypspDuoMode.h"
 #include "Common/GPU/Vulkan/VulkanGraphicsContext.h"
 #include "Common/TimeUtil.h"
@@ -561,6 +562,8 @@ static void sdl_mixaudio_callback(void *userdata, SDL_AudioStream *stream, int a
 
 static SDL_AudioDeviceID audioDev = 0;
 static SDL_AudioStream *audioStream = nullptr;
+static EasypspAudioRetry audioRetry;
+static std::atomic<bool> easyAudioReset{false};
 
 static std::mutex micMutex;
 static SDL_AudioStream *micStream = nullptr;
@@ -702,7 +705,8 @@ static void InitSDLAudioDevice(const std::string &name = "") {
 	}
 
 	if (!audioStream) {
-		ERROR_LOG(Log::Audio, "Failed to open audio device '%s', second try. Giving up.", SDL_GetError());
+		if (!EasypspDrm_Wanted() || audioRetry.ShouldLog())
+			ERROR_LOG(Log::Audio, "Failed to open audio device: %s", SDL_GetError());
 	} else {
 		audioDev = SDL_GetAudioStreamDevice(audioStream);
 		if (!SDL_GetAudioDeviceFormat(audioDev, &g_retFmt, &g_audioFramesPerBuffer)) {
@@ -723,8 +727,26 @@ static void InitSDLAudioDevice(const std::string &name = "") {
 		}
 	}
 
+	if (EasypspDrm_Wanted()) {
+		if (audioStream) {
+			fprintf(stderr, "EASYPSP_AUDIO ready retries=%u rate=%d frames=%d\n", audioRetry.failures, g_retFmt.freq, g_audioFramesPerBuffer);
+			audioRetry = {};
+		} else {
+			if (audioRetry.ShouldLog())
+				EasypspLogPlaybackOwners();
+			audioRetry.Failed(time_now_d());
+		}
+	}
 	if (devices) {
 		SDL_free(devices);
+	}
+}
+
+// Run exclusively on the SDL event thread, including resets requested by the UI.
+static void PumpEasypspAudio() {
+	if ((easyAudioReset.load() && easyAudioReset.exchange(false)) ||
+		(audioRetry.failures && audioRetry.Due(time_now_d()))) {
+		InitSDLAudioDevice();
 	}
 }
 
@@ -1437,6 +1459,10 @@ case SYSPROP_HAS_FILE_BROWSER:
 void System_Notify(SystemNotification notification) {
 	switch (notification) {
 	case SystemNotification::AUDIO_RESET_DEVICE:
+		if (EasypspDrm_Wanted()) {
+			easyAudioReset.store(true);
+			break;
+		}
 		StopSDLAudioDevice();
 		InitSDLAudioDevice();
 		break;
@@ -1686,6 +1712,7 @@ static void ProcessSDLEvent(SDL_Window *window, const SDL_Event &event, InputSta
 
 	case SDL_EVENT_WINDOW_FOCUS_LOST:
 		{
+			EasypspDuo_FocusLost();
 			Audio_SetWindowFocused(false);
 			if (g_Config.bPauseOnLostFocus && GetUIState() == UISTATE_INGAME) {
 				Core_Break(BreakReason::UIFocus, 0);
@@ -2663,6 +2690,7 @@ int main(int argc, char *argv[]) {
 			if (g_QuitRequested || g_RestartRequested)
 				break;
 
+			if (easypspDrm) PumpEasypspAudio();
 			UpdateTextFocus(window);
 			UpdateSDLCursor();
 #if !PPSSPP_PLATFORM(MAC)
@@ -2698,6 +2726,7 @@ int main(int argc, char *argv[]) {
 			if (g_QuitRequested || g_RestartRequested)
 				break;
 
+			if (easypspDrm) PumpEasypspAudio();
 			UpdateTextFocus(window);
 			UpdateSDLCursor();
 #if !PPSSPP_PLATFORM(MAC)

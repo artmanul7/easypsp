@@ -62,6 +62,7 @@
 #include "GPU/GPUState.h"
 #include "GPU/GPUCommon.h"
 #include "GPU/Common/FramebufferManagerCommon.h"
+#include "Core/HLE/EasypspSmartFrameskip.h"
 #include "GPU/Common/PostShader.h"
 #include "GPU/Debugger/Record.h"
 
@@ -150,6 +151,7 @@ static double lagSyncBehindSecondStart = 0.0;
 static std::atomic<int> lagSyncBehindPeakUs{};
 
 static int numSkippedFrames;
+static EasypspSmartFrameskip smartSkip;
 static bool hasSetMode;
 static int resumeMode;
 static int holdMode;
@@ -234,7 +236,7 @@ void __DisplayFlip(int cyclesLate);
 static void __DisplaySetFramerate(void);
 
 static bool UseAutoFrameSkip() {
-	return g_Config.bAutoFrameSkip && !g_Config.bSkipBufferEffects;
+	return (g_Config.bAutoFrameSkip && !g_Config.bSkipBufferEffects) || g_Config.UseSmartFrameskip();
 }
 
 static bool UseLagSync() {
@@ -309,6 +311,7 @@ void __DisplayInit() {
 	width = 480;
 	height = 272;
 	numSkippedFrames = 0;
+	smartSkip = {};
 	numVBlanksSinceFlip = 0;
 	flippedThisFrame = false;
 	framebufIsLatched = false;
@@ -365,6 +368,8 @@ static void SanitizeLoadedFramebuf(FrameBufferState &fb) {
 }
 
 void __DisplayDoState(PointerWrap &p) {
+	if (p.mode == p.MODE_READ)
+		smartSkip = {};
 	auto s = p.Section("sceDisplay", 1, 8);
 	if (!s)
 		return;
@@ -584,7 +589,7 @@ static void DoFrameDropLogging(float scaledTimestep) {
 
 // All the throttling and frameskipping logic is here.
 // This is called just before we drop out of the main loop, in order to allow the submit and present to happen.
-static void DoFrameTiming(bool throttle, bool *skipFrame, float scaledTimestep, bool endOfFrame) {
+static void DoFrameTiming(bool throttle, bool *skipFrame, float scaledTimestep, bool endOfFrame, bool blockingReadback) {
 	PROFILE_THIS_SCOPE("timing");
 	*skipFrame = false;
 
@@ -592,6 +597,9 @@ static void DoFrameTiming(bool throttle, bool *skipFrame, float scaledTimestep, 
 
 	// Check if the frameskipping code should be enabled. If neither throttling or frameskipping is on,
 	// we have nothing to do here.
+	const bool smart = g_Config.UseSmartFrameskip();
+	if ((!smart || !throttle || PSP_CoreParameter().fpsLimit != FPSLimit::NORMAL) && smartSkip.previous != 0.0)
+		smartSkip = {};
 	bool doFrameSkip = g_Config.iFrameSkip != 0;
 	if (!throttle && !doFrameSkip)
 		return;
@@ -612,7 +620,14 @@ static void DoFrameTiming(bool throttle, bool *skipFrame, float scaledTimestep, 
 	}
 
 	// Auto-frameskip automatically if speed limit is set differently than the default.
-	if (autoFrameSkip) {
+	if (smart) {
+		if (throttle && PSP_CoreParameter().fpsLimit == FPSLimit::NORMAL) {
+			const uint64_t layout = (uint64_t(framebuf.stride) << 32) | (uint64_t(framebuf.fmt) << 24) |
+				(uint64_t(width & 4095) << 12) | uint64_t(height & 4095);
+			*skipFrame = smartSkip.ShouldSkip(curFrameTime, scaledTimestep, numSkippedFrames > 0,
+				wasPaused, blockingReadback, layout, curFrameTime > nextFrameTime);
+		}
+	} else if (autoFrameSkip) {
 		// autoframeskip
 		// Argh, we are falling behind! Let's skip a frame and see if we catch up.
 		if (curFrameTime > nextFrameTime && doFrameSkip) {
@@ -859,7 +874,7 @@ void __DisplayFlip(int cyclesLate) {
 	// Also let's always flip for animated shaders.
 	bool postEffectRequiresFlip = false;
 
-	bool duplicateFrames = g_Config.bRenderDuplicateFrames && g_Config.iFrameSkip == 0;
+	bool duplicateFrames = g_Config.bRenderDuplicateFrames && g_Config.iFrameSkip == 0 && !g_Config.UseSmartFrameskip();
 
 	if (!g_Config.bSkipBufferEffects) {
 		postEffectRequiresFlip = duplicateFrames || g_Config.bShaderChainRequires60FPS;
@@ -912,6 +927,7 @@ void __DisplayFlip(int cyclesLate) {
 
 	// Setting CORE_NEXTFRAME (which Core_NextFrame does) causes a swap.
 	const bool fbReallyDirty = gpu->FramebufferReallyDirty();
+	const bool blockingReadback = gpuStats.perFrame.numBlockingReadbacks > 0;
 
 	bool nextFrame = false;
 
@@ -940,10 +956,10 @@ void __DisplayFlip(int cyclesLate) {
 		scaledTimestep *= (float)framerate / fpsLimit;
 	}
 	bool skipFrame;
-	DoFrameTiming(throttle, &skipFrame, scaledTimestep, nextFrame);
+	DoFrameTiming(throttle, &skipFrame, scaledTimestep, nextFrame, blockingReadback);
 
 	int maxFrameskip = 8;
-	const int frameSkipNum = g_Config.iFrameSkip;
+	const int frameSkipNum = g_Config.UseSmartFrameskip() ? 1 : g_Config.iFrameSkip;
 	if (throttle) {
 		// 4 here means 1 drawn, 4 skipped - so 12 fps minimum.
 		maxFrameskip = frameSkipNum;

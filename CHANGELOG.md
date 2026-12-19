@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.0.5
+
+Smart Auto Frameskip, threaded companion rendering, Vulkan memory improvements for RG DS Plus, a redesigned Dashboard and keyboard, separate panel brightness, volume feedback, new control defaults and stability fixes. See the [release notes](https://github.com/artmanul7/easypsp/releases/tag/v0.0.5) and [performance measurements](bananaos/PERFORMANCE-0.0.5.md).
+
 ## 0.0.4
 
 Dual-screen Dashboard and 11 game companions, per-edition aspect ratio downloads, handheld keyboard and input fixes. See the [release notes](https://github.com/artmanul7/easypsp/releases/tag/v0.0.4) for setup and credits.

@@ -40,7 +40,7 @@ static void auxPower(bool on) {
 static void auxClose() {
 	if (!aux.attempted) return;
 	auxPower(false);
-	for (int i = 0; aux.pending.load() && i < 6; ++i) drainEvents(40, false);
+	for (int i = 0; aux.pending.load() && i < 6; ++i) drainEvents(40, false, &aux.pending);
 	if (aux.wasSet) {
 		auto set = fn<int(*)(int, uint32_t, uint32_t, uint32_t, uint32_t, uint32_t *, int, drmModeModeInfo *)>("drmModeSetCrtc");
 		if (aux.saved.mode_valid && aux.saved.buffer_id) {

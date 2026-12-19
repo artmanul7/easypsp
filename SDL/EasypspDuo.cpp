@@ -1,14 +1,26 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 
 #include "EasypspDuo.h"
+#include "Common/EasypspMemory.h"
+#include <atomic>
+#include <condition_variable>
+#include <cstring>
+#include <mutex>
+#include <pthread.h>
+#include "EasypspPanelBrightness.h"
 #include "Common/UI/EasypspKeyboard.h"
 #include "Common/UI/PopupScreens.h"
 #include "Common/UI/ScreenManager.h"
 #include "Common/UI/Context.h"
 #include "Common/Render/DrawBuffer.h"
 #include "UI/EasypspDuoMode.h"
+#include "UI/EasypspDashboardState.h"
+#include "Common/UI/EasypspClassic.h"
 
 #include <SDL3/SDL.h>
+#include "EasypspMapScale.h"
+#include "EasypspMapRotate.h"
+#include "EasypspPanelRaster.h"
 #include <SDL3_ttf/SDL_ttf.h>
 #include <string>
 #include <string_view>
@@ -31,6 +43,7 @@
 #include "Common/System/System.h"
 #include "Common/System/Display.h"
 #include "Common/System/NativeApp.h"
+#include "Common/System/OSD.h"
 #include "Common/TimeUtil.h"
 #include "Core/Config.h"
 #include "Core/Core.h"
@@ -63,6 +76,8 @@ struct MapRasterCache {
 	bool valid = false;
 };
 
+static EasypspPanelRaster panelRaster;
+
 class Canvas {
 public:
 	explicit Canvas(SDL_Surface *surface) : surface_(surface) {}
@@ -74,18 +89,23 @@ public:
 
 	void DrawText(TTF_Font *font, std::string_view text, int x, int y, int width, Color color, int alignment = 0) {
 		if (!font || text.empty() || width <= 0) return;
-		SDL_Surface *rendered = TTF_RenderText_Blended(font, text.data(), text.size(), {color.r, color.g, color.b, 255});
+		SurfacePtr temporary(nullptr, SDL_DestroySurface);
+		auto *rendered = panelRaster.label(font, text, {color.r, color.g, color.b, 255}, temporary);
 		if (!rendered) return;
 		const int maxWidth = X(x + width) - X(x);
 		SDL_Rect source{0, 0, std::min(maxWidth, rendered->w), rendered->h};
 		SDL_Rect destination{X(x) + (alignment == 2 ? maxWidth - source.w : alignment == 1 ? (maxWidth - source.w) / 2 : 0), Y(y), source.w, source.h};
 		SDL_BlitSurface(rendered, &source, surface_, &destination);
-		SDL_DestroySurface(rendered);
+	}
+
+	void DashboardLayer(SDL_Surface *layer) {
+		SDL_BlitSurfaceScaled(layer, nullptr, surface_, nullptr, SDL_SCALEMODE_NEAREST);
 	}
 
 	void Blit(SDL_Surface *from, const SDL_Rect &source, int x, int y, int w, int h) {
 		const SDL_Rect dest{X(x), Y(y), X(x + w) - X(x), Y(y + h) - Y(y)};
-		SDL_BlitSurfaceScaled(from, &source, surface_, &dest, SDL_SCALEMODE_LINEAR);
+		if (!panelRaster.sprite(from, source, surface_, dest))
+			SDL_BlitSurfaceScaled(from, &source, surface_, &dest, SDL_SCALEMODE_LINEAR);
 	}
 
 	void Ring(float cx,float cy,float radius,int stroke,Color color) {
@@ -114,8 +134,11 @@ public:
 
 	void DrawMapBitmap(SDL_Surface *bitmap,float cx,float cy,float scale,float angle) {
 		if(std::abs(angle)<.001f){
-			Blit(bitmap,{0,0,bitmap->w,bitmap->h},std::lround(320-cx*scale),std::lround(240-cy*scale),
-				std::lround(bitmap->w*scale),std::lround(bitmap->h*scale));
+			const int x = std::lround(320-cx*scale), y = std::lround(240-cy*scale);
+			const int w = std::lround(bitmap->w*scale), h = std::lround(bitmap->h*scale);
+			const SDL_Rect dest{X(x), Y(y), X(x+w)-X(x), Y(y+h)-Y(y)};
+			if (!easypsp_map::DrawVisible(bitmap, surface_, dest))
+				Blit(bitmap,{0,0,bitmap->w,bitmap->h},x,y,w,h);
 			return;
 		}
 		// Inverse affine transform. Advance in fixed point instead of doing trig per pixel.
@@ -125,18 +148,7 @@ public:
 			float yy=(y+.5f-surface_->h*.5f)*inverse,xx=(.5f-surface_->w*.5f)*inverse;
 			int sx=std::lround((cx+ca*xx+sa*yy)*65536),sy=std::lround((cy-sa*xx+ca*yy)*65536);
 			auto *row=static_cast<uint32_t*>(surface_->pixels)+y*(surface_->pitch/4);
-			for(int x=0;x<surface_->w;++x,sx+=dx,sy+=dy){
-				int ix=sx>>16,iy=sy>>16;
-				if(unsigned(ix)<unsigned(bitmap->w-1) && unsigned(iy)<unsigned(bitmap->h-1)){
-					auto *src=static_cast<const uint32_t*>(bitmap->pixels)+iy*(bitmap->pitch/4)+ix;
-					auto lerp=[](uint32_t a,uint32_t b,unsigned k){
-						return ((((a&0xff00ff)*(256-k)+(b&0xff00ff)*k)>>8)&0xff00ff) |
-							((((a&0xff00)*(256-k)+(b&0xff00)*k)>>8)&0xff00);
-					};
-					int stride=bitmap->pitch/4;unsigned k=(sx>>8)&255;
-					row[x]=lerp(lerp(src[0],src[1],k),lerp(src[stride],src[stride+1],k),(sy>>8)&255);
-				}
-			}
+			easypsp_map::RotateRow(bitmap, row, surface_->w, sx, sy, dx, dy);
 		}
 	}
 
@@ -148,7 +160,8 @@ public:
 	void BlitGlyph(SDL_Surface *atlas,const SDL_Rect &src,float x,float y,float w,float h) {
 		const int l=int(std::round(x*surface_->w/640)),t=int(std::round(y*surface_->h/480));
 		SDL_Rect dst{l,t,int(std::round((x+w)*surface_->w/640))-l,int(std::round((y+h)*surface_->h/480))-t};
-		SDL_BlitSurfaceScaled(atlas,&src,surface_,&dst,SDL_SCALEMODE_LINEAR);
+		if (!panelRaster.sprite(atlas, src, surface_, dst, true))
+			SDL_BlitSurfaceScaled(atlas,&src,surface_,&dst,SDL_SCALEMODE_LINEAR);
 	}
 	void Line(int ax, int ay, int bx, int by, Color color, int thick = 1) {
 		if (std::abs(ax - bx) > 1600 || std::abs(ay - by) > 1600) return;
@@ -262,14 +275,17 @@ struct DuoState {
 };
 
 DuoState s;
+// SDL_ttf faces stay on the thread which created them.
+static thread_local std::map<int, TTF_Font *> *painterFonts = nullptr;
 
 TTF_Font *Font(int size, bool bold = false) {
-	auto [i, inserted] = s.fonts.try_emplace(bold ? -size : size, nullptr);
+	auto [i, inserted] = (painterFonts ? *painterFonts : s.fonts).try_emplace(bold ? -size : size, nullptr);
 	if (inserted) i->second = TTF_OpenFont((bold || size >= 26) ? "assets/Duo/Roboto-Bold.ttf" : "assets/Duo/Roboto-Regular.ttf", size * s.height / 480.0f);
 	return i->second;
 }
 
 void ClosePanelFonts() {
+	panelRaster.clear();
 	for (auto [size,font] : s.fonts) if (font) TTF_CloseFont(font);
 	s.fonts.clear();
 	if (s.ttf) TTF_Quit();
@@ -287,7 +303,9 @@ bool Fonts(int height) {
 
 #include "EasypspPanelTouch.h"
 #include "EasypspDuoViews.h"
+#include "EasypspStaticPanel.h"
 #include "EasypspDashboardRuntime.h"
+#include "EasypspCompanionPainter.h"
 
 static PanelTouch menuTouch;
 static MenuContacts menuContacts;
@@ -318,12 +336,32 @@ static void PollGameTouch(const char *bus, double now) {
 extern ScreenManager *g_screenManager;
 #include "EasypspKeyboardOutput.h"
 
+void EasypspDuo_FocusLost() {
+	// SDL delivers this on the event thread, not necessarily the producer.
+	panelFocusLost.store(true, std::memory_order_release);
+}
+
 void EasypspDuo_Tick() {
-	if (!EasypspDrm_Wanted()) return;
+	if (!EasypspDrm_Wanted()) {
+		companionPainter.Stop();
+		return;
+	}
+	if (panelFocusLost.exchange(false, std::memory_order_acquire)) {
+		companionPainter.Stop();
+		staticPanel.reset();
+		StopDashboardInput();
+		s.next = 0;
+	}
 	const double now = time_now_d();
 	const bool bottom = EasypspDrm_GameOnBottom();
 	const bool plus = IsPlusModel();
+	// Separate owners allow live slider preview and cancellation on either panel.
+	static PanelBrightness topLight, bottomLight;
+	topLight.Update(true, g_Config.iEasypspTopBrightness, !bottom || g_Config.bEasypspDuoEnabled, now);
+	bottomLight.Update(false, g_Config.iEasypspBottomBrightness, bottom || g_Config.bEasypspDuoEnabled, now);
 	if (touchKeyboardPanel != keyboardPanel) {
+		companionPainter.Stop();
+		staticPanel.reset();
 		menuContacts.Cancel(now, NativeTouch);
 		menuTouch.Close();
 		StopDashboardInput();
@@ -332,6 +370,8 @@ void EasypspDuo_Tick() {
 	}
 	PollGameTouch(PhysicalTouchBus(plus, bottom || keyboardPanel == KeyboardPanel::Auxiliary), now);
 	if (!g_Config.bEasypspDuoEnabled) {
+		companionPainter.Stop();
+		staticPanel.reset();
 		StopDashboardInput();
 		EasypspDrm_AuxDark();
 		return;
@@ -345,12 +385,11 @@ void EasypspDuo_Tick() {
 	const std::string session = game ? PSP_CoreParameter().fileToStart.ToString() + "|" + id + "|" + version : "";
 	const bool newSession = session != s.session;
 	if (newSession || s.activeView != view) {
+		companionPainter.Stop();
+		panelRaster.clear();
+		staticPanel.reset();
 		StopDashboardInput();
-		std::vector<Point> cityTrail;
-		if (!newSession && (s.activeView == Game::GTA || view == Game::GTA))
-			cityTrail = std::move(s.game.trail);
 		s.game = {};
-		s.game.trail = std::move(cityTrail);
 		s.next = 0;
 		s.activeView = view;
 	}
@@ -379,6 +418,37 @@ void EasypspDuo_Tick() {
 		SampleDrums(s.game, now, edition->game==Game::Patapon2);
 	}
 	const char *companionBus = PanelTouchBus(plus, bottom);
+	if (companionPainter.Pending()) {
+		// Read every rhythm input even while the previous panel is in flight.
+		// SampleDrums updates the live rhythm, never the submitted panel snapshot.
+		if (!companionPainter.Ready()) {
+			if (drumsVisible && game && GetUIState() == UISTATE_INGAME) {
+				secondaryTouch.OpenBus(companionBus, now);
+				secondaryTouch.Poll(DrumTap);
+			}
+			return;
+		}
+		EasypspAuxSurface out{};
+		const auto result = EasypspDrm_AuxBegin(&out);
+		if (result == EasypspAuxFrameStatus::Pending) return;
+		if (result != EasypspAuxFrameStatus::Ready || !companionPainter.CopyTo(out)) {
+			companionPainter.Stop();
+			staticPanel.reset();
+			StopDashboardInput();
+			return;
+		}
+		EasypspDrm_AuxSubmit(out.index);
+		VisiblePanel(edition);
+	}
+	if (changeDrumStyle) {
+		s.useDrumArt = !s.useDrumArt;
+		changeDrumStyle = false;
+	}
+	if (holdFast && (GetUIState() != UISTATE_INGAME || Core_IsStepping())) {
+		SetDashboardFast(false);
+		dashboardGesture.Reset();
+		dashboard.pressed = 0;
+	}
 	if(dashboardVisible && !edition && game){
 		secondaryTouch.OpenBus(companionBus, now);
 		secondaryTouch.Poll([](int slot,bool down,int x,int y){if(slot==0) DashboardTap(down,x,y);});
@@ -415,8 +485,13 @@ void EasypspDuo_Tick() {
 	const auto status = EasypspDrm_AuxBegin(&frame);
 	if (status == EasypspAuxFrameStatus::Pending) return;  // The last frame still owns its gestures.
 	if (status == EasypspAuxFrameStatus::Unavailable) {
+		staticPanel.reset();
 		if (dashboardVisible || drumsVisible || cityVisible || jeanneVisible || gtVisible || mgaVisible) StopDashboardInput();
 		return;
+	}
+	if (companionPainter.SizeChanged(frame.width, frame.height)) {
+		companionPainter.Stop();
+		staticPanel.reset();
 	}
 	SDL_Surface *surface = SDL_CreateSurfaceFrom(frame.width, frame.height, SDL_PIXELFORMAT_XRGB8888, frame.pixels, frame.pitch);
 	if (!surface || !Fonts(frame.height)) {
@@ -455,18 +530,24 @@ void EasypspDuo_Tick() {
 	if(!edition) UpdateDashboard(game,id,fps,vps,now);
 	std::string title = game ? g_paramSFO.GetValueString("TITLE") : "No game running";
 	if(game && title.empty()) title=PSP_CoreParameter().fileToStart.GetFilename();
+	if (staticPanel.same(data, view, title, frame.width, frame.height, now)) {
+		SDL_DestroySurface(surface);
+		return;
+	}
+	if (view == Game::GT) panelRaster.granTurismo(s.gtAssets.carName, s.gtAssets.trackName);
+	if (edition && companionPainter.Queue(frame.width, frame.height, view, title, id + " v" + version, speed)) {
+		SDL_DestroySurface(surface);
+		return;
+	}
 	Paint(surface, data, view, title, game ? id + " v" + version : "", speed);
 	SDL_DestroySurface(surface);
 	EasypspDrm_AuxSubmit(frame.index);
-	dashboardVisible=!edition;
-	jeanneVisible=edition && edition->game==Game::Jeanne;
-	gtVisible=edition && edition->game==Game::GT;
-	mgaVisible=edition && edition->game==Game::MGA;
-	cityVisible=edition && edition->game==Game::GTA;
-	drumsVisible=edition && (edition->game==Game::Patapon || edition->game==Game::Patapon2);
+	VisiblePanel(edition);
 }
 
 void EasypspDuo_Shutdown() {
+	companionPainter.Stop();
+	staticPanel.reset();
 	CloseKeyboardTarget();
 	touchKeyboardPanel = KeyboardPanel::Closed;
 	menuContacts.Cancel(time_now_d(), NativeTouch);

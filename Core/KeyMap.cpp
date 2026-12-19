@@ -178,7 +178,9 @@ void UpdateNativeMenuKeys() {
 	std::vector<InputMapping> infoKeys;
 
 	// Mouse mapping might be problematic in UI, so let's ignore mouse for UI
-	const bool confirmWithCross = g_Config.iButtonPreference == PSP_SYSTEMPARAM_BUTTON_CROSS;
+	// Only EasyPSP navigation, never the PSP firmware setting or the game's map.
+	const bool easyMenu = std::getenv("EASYPSP_DRM") && g_Config.bEasypspNintendoMenu;
+	const bool confirmWithCross = !easyMenu && g_Config.iButtonPreference == PSP_SYSTEMPARAM_BUTTON_CROSS;
 
 	const int confirmKey = confirmWithCross ? CTRL_CROSS : CTRL_CIRCLE;
 	const int cancelKey = confirmWithCross ? CTRL_CIRCLE : CTRL_CROSS;
@@ -202,7 +204,7 @@ void UpdateNativeMenuKeys() {
 #endif
 
 	// Keep manual game bindings intact, including old profiles with no working menu pair.
-	if (!SeparateMenuButtons(confirmKeys, cancelKeys)) {
+	if (easyMenu || !SeparateMenuButtons(confirmKeys, cancelKeys)) {
 		auto reserve = [](std::vector<InputMapping> &keys, int own, int opposite) {
 			keys.erase(std::remove_if(keys.begin(), keys.end(), [opposite](const InputMapping &key) {
 				return (key.deviceId == DEVICE_ID_PAD_0 || key.deviceId == DEVICE_ID_ANY) && key.keyCode == opposite;

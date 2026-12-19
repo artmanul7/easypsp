@@ -2,6 +2,9 @@
 #include <sstream>
 
 #include "UI/OnScreenDisplay.h"
+#if defined(__linux__) && !defined(__ANDROID__)
+#include "UI/EasypspVolume.h"
+#endif
 
 #include "Common/Data/Color/RGBAUtil.h"
 #include "Common/Data/Encoding/Utf8.h"
@@ -415,6 +418,21 @@ void OSDOverlayScreen::DrawForeground(UIContext &ui) {
 	if (debugOverlay != DebugOverlay::OFF && debugOverlay != DebugOverlay::CONTROL) {
 		DrawDebugOverlay(&ui, GetLayoutBounds(ui), debugOverlay);
 	}
+#if defined(__linux__) && !defined(__ANDROID__)
+	static const bool banana = std::getenv("EASYPSP_DRM") != nullptr;
+	static EasypspVolume volume;
+	if (banana && volume.Poll(time_now_d())) {
+		static int theme = -1;
+		static easypsp_classic::Palette palette{};
+		if (theme != g_Config.iEasypspTheme)
+			palette = easypsp_classic::palette(theme = g_Config.iEasypspTheme);
+		const Bounds bounds = GetLayoutBounds(ui);
+		volume.Paint(int(bounds.w), int(bounds.h), palette, [&](int x, int y, int w, int h, unsigned rgb) {
+			const unsigned abgr = 0xff000000u | ((rgb & 255) << 16) | (rgb & 0xff00) | ((rgb >> 16) & 255);
+			ui.FillRect(UI::Drawable(abgr), Bounds(bounds.x + x, bounds.y + y, w, h));
+		});
+	}
+#endif
 }
 
 void OSDOverlayScreen::update() {

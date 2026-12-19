@@ -38,7 +38,6 @@
 #include "UI/DevScreens.h"
 #include "UI/DisplayLayoutScreen.h"
 #include "UI/MiscScreens.h"
-#include "UI/EasypspBright.h"
 #include "UI/EasyAspectUI.h"
 #include "UI/EasypspDuoHelp.h"
 #include "UI/EasypspDuoMode.h"
@@ -107,13 +106,18 @@ static void BuildSpeedHacksPage(SettingsPage *page) {
 	page->Header();
 
 	page->Setting(&g_Config.iFrameSkip).EnabledFunc([] {
-		return !g_Config.bAutoFrameSkip;
+		return !g_Config.bAutoFrameSkip && !g_Config.UseSmartFrameskip();
 	}).Setup([](View *view) {
 		PopupMultiChoice *choice = static_cast<PopupMultiChoice *>(view);
 		choice->SetChoicesUntranslated(1, choice->NumChoices() - 1);
 	});
 
 	page->Setting(&g_Config.bAutoFrameSkip);
+	if (std::getenv("EASYPSP_DRM")) {
+		page->Setting(&g_Config.bEasypspSmartFrameskip).EnabledFunc([] {
+			return !g_Config.bSkipBufferEffects && !g_Config.bSoftwareRendering;
+		}).Hint({I18NCat::GRAPHICS, "EasypspSmartFrameskipHint", "Skips at most one frame at a time when speed stays below 90%. Turn off if graphics flicker."});
+	}
 
 	page->Header();
 
@@ -170,10 +174,24 @@ void BuildEasypspDuoSettings(SettingsPage *page) {
 		});
 		return screen;
 	});
+	auto brightness = [page, host](const char *name, int *value) {
+		page->Custom(name, [host, name, value](ViewGroup *parent) -> View * {
+			auto *row = parent->Add(new PopupSliderChoice(value, 0, 100, 0, name, 5, host->PageScreenManager(), "%"));
+			row->SetFormat("%d%%");
+			row->SetZeroLabel("System");
+			row->SetLiveUpdate(true);
+			return row;
+		});
+	};
+	brightness("Top screen brightness", &g_Config.iEasypspTopBrightness);
+	brightness("Bottom screen brightness", &g_Config.iEasypspBottomBrightness);
 	page->Bool(&g_Config.bEasypspDuoEnabled, "Use second screen");
 	page->Setting(&g_Config.iEasypspDuoView).OnChange([](EventParams &) {
 		easypsp_duo::pauseView.store(easypsp_duo::ViewMode::Global);
 	});
+
+	page->Setting(&g_Config.iEasypspFastFwd);
+	page->Setting(&g_Config.iEasypspTheme);
 	page->Choice("Global Aspect Ratio").OpensScreen().OnClick([host](EventParams &) {
 		easyaspect::OpenGlobal(host->PageScreenManager());
 	});
@@ -183,12 +201,7 @@ void BuildEasypspDuoSettings(SettingsPage *page) {
 	page->Choice("Remove all aspect ratio patches").OpensScreen().OnClick([host](EventParams &) {
 		easyaspect::ConfirmRemoveDownloads(host->PageScreenManager());
 	});
-	page->Custom("Screen brightness", [host](ViewGroup *parent) -> View * {
-		auto *brightness = parent->Add(new PopupSliderChoice(&g_Config.iEasypspBrightness, 0, 100, 0,
-			"Screen brightness (0 = system)", 5, host->PageScreenManager(), "%"));
-		brightness->OnChange.Add([](EventParams &) { easypsp_bright::apply(g_Config.iEasypspBrightness); });
-		return brightness;
-	});
+
 	page->Choice("How Duo Works").OpensScreen().OnClick([host](EventParams &) {
 		host->PageScreenManager()->push(new easypsp_duo::GuidePopup(easypsp_duo::Guide::Duo));
 	});
@@ -354,7 +367,7 @@ void BuildGraphicsSettings(SettingsPage *page) {
 		}
 	}
 	page->Setting(&g_Config.bRenderDuplicateFrames).EnabledFunc([] {
-		return !g_Config.bSkipBufferEffects && g_Config.iFrameSkip == 0;
+		return !g_Config.bSkipBufferEffects && g_Config.iFrameSkip == 0 && !g_Config.UseSmartFrameskip();
 	}).Hint({I18NCat::GRAPHICS, "RenderDuplicateFrames Tip", "Can make framerate smoother in games that run at lower framerates"});
 
 	page->Header("Frame Rate Control");

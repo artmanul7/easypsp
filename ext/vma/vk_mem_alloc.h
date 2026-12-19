@@ -11900,6 +11900,21 @@ VkResult VmaBlockVector::AllocatePage(
                     break;
                 }
             }
+            // EasyPSP on RG DS Plus. Preserve first blocks, explicit pools and the
+            // dedicated-allocation heuristic. Limit only the 64 -> 128 MiB step.
+            static const bool easyGrowth = getenv("EASYPSP_VMA_GROWTH") && atoi(getenv("EASYPSP_VMA_GROWTH")) == 1;
+            constexpr VkDeviceSize MiB = 1024ull * 1024ull;
+            if (easyGrowth && m_PreferredBlockSize == 128 * MiB &&
+                maxExistingBlockSize >= 64 * MiB && newBlockSize == 128 * MiB &&
+                m_hAllocator->m_MemProps.memoryHeaps[m_hAllocator->MemoryTypeIndexToHeapIndex(m_MemoryTypeIndex)].size == 1024 * MiB)
+            {
+                while (newBlockSizeShift < NEW_BLOCK_SIZE_SHIFT_MAX &&
+                       size + VMA_DEBUG_MARGIN <= newBlockSize / 4)
+                {
+                    newBlockSize /= 2;
+                    ++newBlockSizeShift;
+                }
+            }
         }
 
         size_t newBlockIndex = 0;

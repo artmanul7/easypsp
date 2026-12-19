@@ -15,6 +15,7 @@
 // Official git repository and contact information can be found at
 // https://github.com/hrydgard/ppsspp and http://www.ppsspp.org/.
 
+#include "Common/EasypspResolution.h"
 #include <algorithm>
 #include <cmath>
 #include <set>
@@ -201,7 +202,7 @@ void CalculateDisplayOutputRect(const DisplayLayoutConfig &config, FRect *rc, fl
 			wDim = 272.0f;
 		}
 
-		int zoom = g_Config.iInternalResolution;
+		float zoom = EasypspResolution::Scale(g_Config.iInternalResolution);
 		if (zoom == 0) {
 			// Auto (1:1) mode, not super meaningful with integer scaling, but let's do something that makes
 			// some sense. use the longest dimension, just to have something. round down.
@@ -213,7 +214,7 @@ void CalculateDisplayOutputRect(const DisplayLayoutConfig &config, FRect *rc, fl
 		}
 		// If integer scaling, limit ourselves to even multiples of the rendered resolution,
 		// to make sure all the pixels are square.
-		wDim *= zoom;
+		wDim *= zoom > 0.0f ? zoom : 1.0f;
 		outW = std::max(1.0f, floorf(outW / wDim)) * wDim;
 		outH = outW / origRatio;
 	}
@@ -1310,7 +1311,7 @@ void PresentationCommon::CalculateRenderResolution(const DisplayLayoutConfig &co
 	int firstSSAAFilterLevel = shaderInfo.empty() ? 0 : shaderInfo.front()->SSAAFilterLevel;
 
 	// In auto mode (zoom == 0), round up to an integer zoom factor for the render size.
-	int zoom = g_Config.iInternalResolution;
+	float zoom = EasypspResolution::Scale(g_Config.iInternalResolution);
 	if (zoom == 0 || firstSSAAFilterLevel >= 2) {
 		// auto mode, use the longest dimension
 		if (!config.InternalRotationIsPortrait()) {
@@ -1321,7 +1322,7 @@ void PresentationCommon::CalculateRenderResolution(const DisplayLayoutConfig &co
 		if (firstSSAAFilterLevel >= 2)
 			zoom *= firstSSAAFilterLevel;
 	}
-	if (zoom <= 1 || firstIsUpscalingFilter)
+	if (zoom <= 0 || firstIsUpscalingFilter || ((g_Config.bSkipBufferEffects || g_Config.bSoftwareRendering || IsVREnabled()) && zoom < 1.0f))
 		zoom = 1;
 
 	if (upscaling) {
@@ -1347,5 +1348,7 @@ void PresentationCommon::CalculateRenderResolution(const DisplayLayoutConfig &co
 		*height = 272 * zoom;
 	}
 
-	*scaleFactor = zoom;
+	// The font atlas uses this integer as an integer supersampling limit.
+	// FramebufferManager uses the actual render width for sub-native targets.
+	*scaleFactor = zoom < 1.0f ? 1 : int(zoom);
 }

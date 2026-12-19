@@ -599,6 +599,15 @@ void ConvertViewportAndScissor(const DisplayLayoutConfig &config, bool useBuffer
 			out.scissorY = (scissorY1 + gstate_c.curRTOffsetY) * renderHeightFactor;
 			out.scissorW = scissorW * renderWidthFactor;
 			out.scissorH = scissorH * renderHeightFactor;
+			if (renderWidthFactor < 1.0f && scissorW > 0 && scissorH > 0) {
+				// Round shared edges consistently to avoid seams between tiles.
+				const int left = scissorX1 + gstate_c.curRTOffsetX;
+				const int top = scissorY1 + gstate_c.curRTOffsetY;
+				out.scissorX = floorf(left * renderWidthFactor);
+				out.scissorY = floorf(top * renderHeightFactor);
+				out.scissorW = std::max(1.0f, floorf((left + scissorW) * renderWidthFactor) - out.scissorX);
+				out.scissorH = std::max(1.0f, floorf((top + scissorH) * renderHeightFactor) - out.scissorY);
+			}
 		}
 		out.viewportX = 0.0f;
 		out.viewportY = 0.0f;

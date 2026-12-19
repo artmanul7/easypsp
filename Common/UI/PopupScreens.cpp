@@ -6,6 +6,7 @@
 #include "Common/UI/ViewGroup.h"
 #include "Common/UI/Context.h"
 #include "Common/UI/EasypspKeyboard.h"
+#include "Common/UI/EasypspClassic.h"
 #include "Common/UI/Root.h"
 #include "Common/UI/Notice.h"
 #include "Common/UI/ScreenManager.h"
@@ -540,11 +541,16 @@ void PopupSliderChoice::HandleClick(EventParams &e) {
 	screenManager_->push(popupScreen);
 }
 
+// Preview events must not move focus back to the row behind the modal.
+static constexpr uint32_t SLIDER_PREVIEW = 1;
+
 void PopupSliderChoice::HandleChange(EventParams &e) {
+	const bool preview = e.b == SLIDER_PREVIEW;
+	e.b = 0;
 	e.v = this;
 	OnChange.Trigger(e);
 
-	if (restoreFocus_) {
+	if (restoreFocus_ && !preview) {
 		SetFocusedView(this, FocusFlags::CAUSE_SCREEN_CHANGE);
 	}
 }
@@ -685,6 +691,7 @@ void SliderPopupScreen::UpdateTextBox() {
 		EventParams e{};
 		e.v = nullptr;
 		e.a = *value_;
+		e.b = SLIDER_PREVIEW;
 		OnChange.Trigger(e);
 	}
 }
@@ -1061,6 +1068,8 @@ TextEditPopupScreen::TextEditPopupScreen(std::string *value, std::string_view pl
 	}
 }
 
+
+#include "Common/UI/EasypspClassicKeyboard.h"
 
 void TextEditPopupScreen::CreatePopupContents(UI::ViewGroup *parent) {
 	using namespace UI;

@@ -110,7 +110,7 @@ struct VirtualFramebuffer {
 	u16 safeHeight;
 
 	// The scale factor at which we are rendering (to achieve higher resolution).
-	u8 renderScaleFactor;
+	float renderScaleFactor;
 	// Whether it gets MSAA, if it's on.
 	bool multisampled;
 
@@ -542,7 +542,7 @@ public:
 		Draw::Framebuffer *src, float srcX1, float srcY1, float srcX2, float srcY2,
 		Draw::Framebuffer *dest, float destX1, float destY1, float destX2, float destY2,
 		bool linearFilter,
-		int scaleFactor,  // usually unused, except for swizzle...
+		float scaleFactor,  // usually unused, except for swizzle...
 		Draw2DPipeline *pipeline, const char *tag);
 
 	void ReleasePipelines();
@@ -605,7 +605,7 @@ protected:
 		return std::min((int)vfb->bufferWidth, (int)vfb->fb_stride);
 	}
 	// Used for when a shader is required, such as GLES.
-	virtual bool ReadbackDepthbuffer(Draw::Framebuffer *fbo, int x, int y, int w, int h, uint16_t *pixels, int pixelsStride, int destW, int destH, Draw::ReadbackMode mode);
+	virtual bool ReadbackDepthbuffer(Draw::Framebuffer *fbo, int x, int y, int w, int h, uint16_t *pixels, int pixelsStride, int destW, int destH, Draw::ReadbackMode mode, float subnative = 1.0f);
 	virtual bool ReadbackStencilbuffer(Draw::Framebuffer *fbo, int x, int y, int w, int h, uint8_t *pixels, int pixelsStride, Draw::ReadbackMode mode);
 	void SetViewport2D(int x, int y, int w, int h);
 	Draw::Texture *MakePixelTexture(const u8 *srcPixels, GEBufferFormat srcPixelFormat, int srcStride, int width, int height, bool fresh = false);
@@ -634,7 +634,7 @@ protected:
 
 	// Returns true if it copied.
 	bool BlitFramebufferDepth(VirtualFramebuffer *src, VirtualFramebuffer *dst, bool allowSizeMismatch = false);
-	void CopyDepthRect(Draw::Framebuffer *src, int srcX, int srcY, Draw::Framebuffer *dst, int dstX, int dstY, int w, int h, int scaleFactor, const char *tag);
+	void CopyDepthRect(Draw::Framebuffer *src, int srcX, int srcY, Draw::Framebuffer *dst, int dstX, int dstY, int w, int h, float scaleFactor, const char *tag);
 	void ShiftDepthForOffsetRendering(VirtualFramebuffer *vfb, int xOffset);
 	void EnsureStencilWritePipeline(bool useExportShader);
 	void DrawStencilWritePasses(GEBufferFormat format, int values, u8 usedBits, bool useExportShader);
@@ -739,7 +739,7 @@ protected:
 	float renderHeight_ = 0.0f;
 
 	int msaaLevel_ = 0;
-	int renderScaleFactor_ = 1;
+	float renderScaleFactor_ = 1.0f;
 	int pixelWidth_ = 0;
 	int pixelHeight_ = 0;
 	int bloomHack_ = 0;

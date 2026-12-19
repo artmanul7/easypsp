@@ -15,6 +15,7 @@
 // Official git repository and contact information can be found at
 // https://github.com/hrydgard/ppsspp and http://www.ppsspp.org/.
 
+#include "Common/EasypspResolution.h"
 #include <algorithm>
 #include <sstream>
 #include <cmath>
@@ -96,7 +97,7 @@ bool FramebufferManagerCommon::UpdateRenderSize(int msaaLevel) {
 
 	renderWidth_ = (float)PSP_CoreParameter().renderWidth;
 	renderHeight_ = (float)PSP_CoreParameter().renderHeight;
-	renderScaleFactor_ = (float)PSP_CoreParameter().renderScaleFactor;
+	renderScaleFactor_ = renderWidth_ > 0 && renderWidth_ < 480 ? renderWidth_ / 480.0f : (float)PSP_CoreParameter().renderScaleFactor;
 	msaaLevel_ = msaaLevel;
 
 	bloomHack_ = effectiveBloomHack;
@@ -589,7 +590,7 @@ VirtualFramebuffer *FramebufferManagerCommon::DoSetRenderFrameBuffer(Framebuffer
 			vfb->lastFrameNewSize = gpuStats.totals.numFlips;
 		}
 
-		if (!resized && renderScaleFactor_ != 1 && vfb->renderScaleFactor == 1 && !ShouldDownloadFramebufferColor(vfb)) {
+		if (!resized && renderScaleFactor_ > 1 && vfb->renderScaleFactor == 1 && !ShouldDownloadFramebufferColor(vfb)) {
 			// Might be time to change this framebuffer - have we used depth?
 			if ((vfb->usageFlags & FB_USAGE_COLOR_MIXED_DEPTH) && !PSP_CoreParameter().compat.flags().ForceLowerResolutionForEffectsOn) {
 				ResizeFramebufFBO(vfb, vfb->width, vfb->height, true);
@@ -1019,11 +1020,11 @@ void FramebufferManagerCommon::CopyToColorFromOverlappingFramebuffers(VirtualFra
 				// stencil tests after one of them. Only where the blit wrote: without stencil export the rebuild
 				// is a draw per stencil bit, and Silent Hill: Shattered Memories reinterprets a small shadow map
 				// into a corner of a screen-sized buffer every frame.
-				const int scale = dst->renderScaleFactor;
+				const float scale = dst->renderScaleFactor;
 				const int x1 = dstX1 / scale;
 				const int y1 = dstY1 / scale;
-				const int x2 = (dstX2 + scale - 1) / scale;
-				const int y2 = (dstY2 + scale - 1) / scale;
+				const int x2 = int(ceilf(dstX2 / scale));
+				const int y2 = int(ceilf(dstY2 / scale));
 				if (dst->stencilFromAlphaPending) {
 					dst->stencilPendingX1 = std::min(dst->stencilPendingX1, x1);
 					dst->stencilPendingY1 = std::min(dst->stencilPendingY1, y1);
@@ -1159,7 +1160,7 @@ bool FramebufferManagerCommon::BlitFramebufferDepth(VirtualFramebuffer *src, Vir
 }
 
 // Copies a rectangle of depth (in render pixels) between two framebuffers, by whichever means the device has.
-void FramebufferManagerCommon::CopyDepthRect(Draw::Framebuffer *src, int srcX, int srcY, Draw::Framebuffer *dst, int dstX, int dstY, int w, int h, int scaleFactor, const char *tag) {
+void FramebufferManagerCommon::CopyDepthRect(Draw::Framebuffer *src, int srcX, int srcY, Draw::Framebuffer *dst, int dstX, int dstY, int w, int h, float scaleFactor, const char *tag) {
 	const Draw::DeviceCaps &caps = draw_->GetDeviceCaps();
 	const bool sameSamples = src->MultiSampleLevel() == dst->MultiSampleLevel();
 	// Only a copy takes all the samples, and blits of multisampled buffers aren't supported at all.
@@ -1184,7 +1185,7 @@ void FramebufferManagerCommon::ShiftDepthForOffsetRendering(VirtualFramebuffer *
 	if (!vfb->fbo) {
 		return;
 	}
-	const int scale = vfb->renderScaleFactor;
+	const float scale = vfb->renderScaleFactor;
 	const int w = std::min(xOffset, (int)vfb->bufferWidth - xOffset) * scale;
 	const int h = vfb->renderHeight;
 	if (w <= 0) {
@@ -2158,6 +2159,8 @@ void FramebufferManagerCommon::ResizeFramebufFBO(VirtualFramebuffer *vfb, int w,
 		force1x = true;
 	}
 
+	if (EasypspResolution::TargetScale(renderScaleFactor_, vfb->bufferWidth, vfb->bufferHeight) == 1.0f)
+		force1x = true;
 	if (force1x && g_Config.iInternalResolution != 1) {
 		vfb->renderScaleFactor = 1;
 		vfb->renderWidth = vfb->bufferWidth;
@@ -2775,7 +2778,7 @@ VirtualFramebuffer *FramebufferManagerCommon::CreateRAMFramebuffer(uint32_t fbAd
 	vfb->lastFrameNewSize = gpuStats.totals.numFlips;
 	// compat.ini's NativeResolutionFramebuffer, as in ResizeFramebufFBO.
 	const u32 nativeResAddress = PSP_CoreParameter().compat.flags().NativeResolutionFramebuffer;
-	const int scale = nativeResAddress != 0 && vfb->fb_address == nativeResAddress ? 1 : renderScaleFactor_;
+	const float scale = nativeResAddress != 0 && vfb->fb_address == nativeResAddress ? 1.0f : EasypspResolution::TargetScale(renderScaleFactor_, vfb->width, vfb->height);
 	vfb->renderScaleFactor = scale;
 	vfb->renderWidth = (u16)(vfb->width * scale);
 	vfb->renderHeight = (u16)(vfb->height * scale);
@@ -3440,7 +3443,7 @@ Draw::Framebuffer *FramebufferManagerCommon::GetTempFBO(TempFBO reason, u16 w, u
 
 	bool z_stencil = reason == TempFBO::STENCIL || reason == TempFBO::DEPTH_SHIFT || reason == TempFBO::DEPTH_COPY;
 	char name[128];
-	snprintf(name, sizeof(name), "tempfbo_%s_%dx%d", TempFBOReasonToString(reason), w / renderScaleFactor_, h / renderScaleFactor_);
+	snprintf(name, sizeof(name), "tempfbo_%s_%dx%d", TempFBOReasonToString(reason), int(w / renderScaleFactor_), int(h / renderScaleFactor_));
 
 	Draw::Framebuffer *fbo = draw_->CreateFramebuffer({ w, h, 1, GetFramebufferLayers(), msaaLevel, z_stencil, name });
 	if (!fbo) {
@@ -3516,7 +3519,7 @@ bool FramebufferManagerCommon::GetDisplayFramebuffer(GPUDebugBuffer &buffer, int
 // Reads back a framebuffer, or the w x h at x, y in it (in PSP pixels) if w isn't 0.
 bool FramebufferManagerCommon::ReadFramebufferForDebug(VirtualFramebuffer *vfb, int x, int y, int cropW, int cropH, GPUDebugBuffer &buffer, int maxScaleFactor) {
 	int w = vfb->renderWidth, h = vfb->renderHeight;
-	int scale = vfb->renderScaleFactor;
+	float scale = vfb->renderScaleFactor;
 
 	Draw::Framebuffer *bound = nullptr;
 
@@ -3551,10 +3554,10 @@ bool FramebufferManagerCommon::ReadFramebufferForDebug(VirtualFramebuffer *vfb, 
 	int x0 = 0;
 	int y0 = 0;
 	if (cropW > 0 && useBufferedRendering_) {
-		x0 = std::min(x * scale, w);
-		y0 = std::min(y * scale, h);
-		w = std::min(cropW * scale, w - x0);
-		h = std::min(cropH * scale, h - y0);
+		x0 = std::min(int(x * scale), w);
+		y0 = std::min(int(y * scale), h);
+		w = std::min(int(cropW * scale), w - x0);
+		h = std::min(int(cropH * scale), h - y0);
 		if (w <= 0 || h <= 0) {
 			return false;
 		}
@@ -3708,6 +3711,8 @@ void FramebufferManagerCommon::ReadbackFramebuffer(VirtualFramebuffer *vfb, int 
 		if (nvfb) {
 			BlitFramebuffer(nvfb, x, y, vfb, x, y, w, h, 0, channel, "Blit_ReadFramebufferToMemory");
 			vfb = nvfb;
+		} else if (vfb->renderScaleFactor < 1.0f) {
+			return;  // A native read would exceed this smaller framebuffer.
 		}
 	}
 
@@ -3740,9 +3745,10 @@ void FramebufferManagerCommon::ReadbackFramebuffer(VirtualFramebuffer *vfb, int 
 
 	if (channel == RASTER_DEPTH) {
 		_assert_msg_(vfb && vfb->z_address != 0 && vfb->z_stride != 0, "Depth buffer invalid");
-		ReadbackDepthbuffer(vfb->fbo,
-			x * vfb->renderScaleFactor, y * vfb->renderScaleFactor,
-			w * vfb->renderScaleFactor, h * vfb->renderScaleFactor, (uint16_t *)destPtr, stride, w, h, mode);
+		const float s = vfb->renderScaleFactor;
+		const int integerScale = s < 1.0f ? 1 : int(s);
+		ReadbackDepthbuffer(vfb->fbo, x * integerScale, y * integerScale,
+			w * integerScale, h * integerScale, (uint16_t *)destPtr, stride, w, h, mode, s < 1.0f ? s : 1.0f);
 	} else {
 		draw_->CopyFramebufferToMemory(vfb->fbo, channel == RASTER_COLOR ? Draw::Aspect::COLOR_BIT : Draw::Aspect::DEPTH_BIT, x, y, w, h, destFormat, destPtr, stride, mode, "ReadbackFramebufferSync");
 	}
@@ -3802,9 +3808,9 @@ bool FramebufferManagerCommon::ReadbackStencilToMemory(u32 addr, int size) {
 
 	FlushBeforeCopy();
 
-	const int scale = vfb->renderScaleFactor;
-	const int sw = w * scale;
-	const int sh = h * scale;
+	const float scale = vfb->renderScaleFactor;
+	const int sw = EasypspResolution::Extent(w, scale);
+	const int sh = scale < 1.0f ? int(ceilf((y + h) * scale)) - int(y * scale) : int(h * scale);
 	std::vector<u8> stencil(sw * sh);
 	bool ok = draw_->CopyFramebufferToMemory(vfb->fbo, Draw::Aspect::STENCIL_BIT, 0, y * scale, sw, sh, Draw::DataFormat::S8, stencil.data(), sw, Draw::ReadbackMode::BLOCK, "ReadbackStencilToMemory");
 	if (!ok) {
@@ -3821,10 +3827,10 @@ bool FramebufferManagerCommon::ReadbackStencilToMemory(u32 addr, int size) {
 	// PSP stencil is the alpha byte, so that's all that changes.
 	u8 *dest = Memory::GetPointerWriteUnchecked(vfb->fb_address + offset);
 	for (int row = 0; row < h; row++) {
-		const u8 *src = &stencil[row * scale * sw];
+		const u8 *src = &stencil[(int((y + row) * scale) - int(y * scale)) * sw];
 		u8 *dst = dest + row * byteStride;
 		for (int x = 0; x < w; x++) {
-			dst[x * 4 + 3] = src[x * scale];
+			dst[x * 4 + 3] = src[std::min(int(x * scale), sw - 1)];
 		}
 	}
 	NotifyMemInfo(MemBlockFlags::WRITE, vfb->fb_address + offset, h * byteStride, "ReadbackStencil");
@@ -4174,6 +4180,15 @@ void FramebufferManagerCommon::BlitFramebuffer(VirtualFramebuffer *dst, int dstX
 	int dstY1 = dstY * dstYFactor;
 	int dstY2 = (dstY + h) * dstYFactor;
 
+	// Do not issue a zero-sized Vulkan region for a one-pixel PSP copy.
+	if (src->renderScaleFactor < 1.0f) {
+		if (srcX2 == srcX1 && w > 0) ++srcX2;
+		if (srcY2 == srcY1 && h > 0) ++srcY2;
+	}
+	if (dst->renderScaleFactor < 1.0f) {
+		if (dstX2 == dstX1 && w > 0) ++dstX2;
+		if (dstY2 == dstY1 && h > 0) ++dstY2;
+	}
 	if (src == dst && srcX == dstX && srcY == dstY) {
 		// Let's just skip a copy where the destination is equal to the source.
 		WARN_LOG_REPORT_ONCE(blitSame, Log::G3D, "Skipped blit with equal dst and src");
@@ -4220,7 +4235,7 @@ void FramebufferManagerCommon::BlitUsingRaster(
 	Draw::Framebuffer *src, float srcX1, float srcY1, float srcX2, float srcY2,
 	Draw::Framebuffer *dest, float destX1, float destY1, float destX2, float destY2,
 	bool linearFilter,
-	int scaleFactor,
+	float scaleFactor,
 	Draw2DPipeline *pipeline, const char *tag) {
 
 	_dbg_assert_(src);

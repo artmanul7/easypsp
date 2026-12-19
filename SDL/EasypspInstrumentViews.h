@@ -29,6 +29,44 @@ static void GtGameGauges(Canvas &ui,const PanelData &p,const GtData &g,int right
         if(k%4==0){int n=(k/4)%10;ui.Blit(font,{132+(n%5)*12,(n/5)*18,12,18},x+12+start,274,9,14);}
     }
 }
+// The dial changes colour and sweep every update. Its shape only changes
+// when toggling the map. Retain the original angular test for each ring pixel.
+class GtArcGeometry {
+    struct Pixel { int x,y; float angle; };
+    std::vector<Pixel> ring;
+    float lastX=0,lastY=0,lastRadius=0,lastStroke=0;
+public:
+    void draw(Canvas &ui,float cx,float cy,float rr,float stroke,float lo,float hi,Color col) {
+        if(hi<=lo)return;
+        if(cx!=lastX || cy!=lastY || rr!=lastRadius || stroke!=lastStroke) {
+            ring.clear();
+            lastX=cx;lastY=cy;lastRadius=rr;lastStroke=stroke;
+            const float inner=(rr-stroke*.5f)*(rr-stroke*.5f);
+            const float outer=(rr+stroke*.5f)*(rr+stroke*.5f);
+            for(int y=int(cy-rr-stroke);y<=cy+rr+stroke;++y) {
+                for(int x=int(cx-rr-stroke);x<=cx+rr+stroke+1;++x) {
+                    const float dx=x-cx,dy=y-cy,d=dx*dx+dy*dy;
+                    if(d<inner || d>outer)continue;
+                    float a=std::atan2(dy,dx)*57.29578f-157.5f;
+                    if(a<0)a+=360;
+                    if(a<=225)ring.push_back({x,y,a});
+                }
+            }
+        }
+        int first=-1,last=-1,row=-1;
+        for(const auto &p:ring) {
+            if(!(p.angle>=lo && p.angle<=hi))continue;
+            if(row!=p.y || p.x!=last+1) {
+                if(first>=0)ui.Rect(first,row,last-first+1,1,col);
+                first=p.x;
+                row=p.y;
+            }
+            last=p.x;
+        }
+        if(first>=0)ui.Rect(first,row,last-first+1,1,col);
+    }
+};
+
 static void GtPanel(Canvas &ui,const PanelData &p){
 	auto bg=Rgb(0x0d1117),surface=Rgb(0x1c2430),dim=Rgb(0x8b98a5),ink=Rgb(0xe6edf3);
 	ui.Rect(0,0,640,480,bg);
@@ -41,17 +79,8 @@ static void GtPanel(Canvas &ui,const PanelData &p){
 	GtData gt=p.telemetry.value_or(GtData{});float limit=gt.limit?gt.limit:9000;
 	float stroke=rad*.11f,rr=rad-stroke;
 	auto arc=[&](float lo,float hi,Color col){
-		if(hi<=lo)return;
-		for(int y=int(cy-rr-stroke);y<=cy+rr+stroke;++y){
-			int from=-1;
-			for(int x=int(cx-rr-stroke);x<=cx+rr+stroke+1;++x){
-				float dx=x-cx,dy=y-cy,d=dx*dx+dy*dy;
-				float a=std::atan2(dy,dx)*57.29578f-157.5f;if(a<0)a+=360;
-				bool inside=d>=(rr-stroke*.5f)*(rr-stroke*.5f) && d<=(rr+stroke*.5f)*(rr+stroke*.5f) && a>=lo && a<=hi;
-				if(inside && from<0)from=x;
-				if(!inside && from>=0){ui.Rect(from,y,x-from,1,col);from=-1;}
-			}
-		}
+        static GtArcGeometry gauge;
+        gauge.draw(ui,cx,cy,rr,stroke,lo,hi,col);
 	};
 	if(gtGameLook && hasHud){GtGameGauges(ui,p,gt,right);}else{
 	arc(0,225,surface);

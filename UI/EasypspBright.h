@@ -1,7 +1,3 @@
-// EasyPSP: brightness of the panel the game is on (as EasyCast 0.2.8).
-// g_Config.iEasypspBrightness = % of the panel maximum, 0 = leave the system value.
-// Settings > Graphics slider; in game Select + D-Pad Up/Down (virtual keys "EasyPSP Brightness Up/Down"), steps of 10 %.
-// run.py applies the saved value at start and restores the system brightness of both panels at exit.
 #pragma once
 #include <cstdio>
 #include <string>
@@ -30,29 +26,16 @@ inline int readPct() {
 	return (cur * 100 + top / 2) / top;
 }
 
-// apply to the panel (pct 5..100); 0 = system value, nothing written
-inline void apply(int pct) {
-	if (pct < 5) return;
-	if (pct > 100) pct = 100;
-	int top = readInt(panelDir() + "/max_brightness");
-	if (top <= 0) return;
-	FILE *f = fopen((panelDir() + "/brightness").c_str(), "w");
-	if (!f) return;
-	int v = top * pct / 100;
-	fprintf(f, "%d", v < 1 ? 1 : v);
-	fclose(f);
-}
-
 inline void step(int dir) {
-	int cur = g_Config.iEasypspBrightness > 0 ? g_Config.iEasypspBrightness : readPct();
+	int &level = g_Config.iEasypspScreen == 1 ? g_Config.iEasypspBottomBrightness : g_Config.iEasypspTopBrightness;
+	int cur = level > 0 ? level : readPct();
 	int next = dir > 0 ? (cur / 10 + 1) * 10 : ((cur + 9) / 10 - 1) * 10;
 	if (next < 10) next = 10;
 	if (next > 100) next = 100;
-	g_Config.iEasypspBrightness = next;
-	apply(next);
+	level = next;  // EasypspDuo_Tick applies this to the physical game screen.
 	g_Config.Save("EasypspBrightness");
 	char text[64];
-	snprintf(text, sizeof(text), "Brightness %d%%", next);
+	snprintf(text, sizeof(text), "%s screen brightness %d%%", g_Config.iEasypspScreen == 1 ? "Bottom" : "Top", next);
 	g_OSD.Show(OSDType::MESSAGE_INFO, text, 1.0f, "easypsp_bright");
 }
 

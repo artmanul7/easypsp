@@ -43,8 +43,10 @@ void BuildControlsSettings(SettingsPage *page) {
 	page->Choice("Control mapping").OpensScreen().OnClick([host](UI::EventParams &e) {
 		host->PageScreenManager()->push(new ControlMappingScreen(host->PageGamePath()));
 	});
-	if (std::getenv("EASYPSP_DRM"))
+	if (std::getenv("EASYPSP_DRM")) {
+		page->Setting(&g_Config.bEasypspNintendoMenu);
 		page->Setting(&g_Config.bEasypspSwapDpadStick);
+	}
 	page->Choice("Calibrate analog stick").OpensScreen().OnClick([host](UI::EventParams &e) {
 		host->PageScreenManager()->push(new AnalogCalibrationScreen(host->PageGamePath()));
 	});

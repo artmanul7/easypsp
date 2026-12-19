@@ -390,7 +390,7 @@ struct VulkanCacheHeader {
 	int unused_numGeometryShaders;  // Always 0, kept so the file format stays compatible.
 };
 
-bool ShaderManagerVulkan::LoadCacheFlags(FILE *f, DrawEngineVulkan *drawEngine) {
+bool ShaderManagerVulkan::LoadCacheFlags(FILE *f, DrawEngineVulkan *drawEngine, int64_t &shaderCount) {
 	VulkanCacheHeader header{};
 	int64_t pos = File::Ftell(f);
 	bool success = fread(&header, sizeof(header), 1, f) == 1;
@@ -404,7 +404,7 @@ bool ShaderManagerVulkan::LoadCacheFlags(FILE *f, DrawEngineVulkan *drawEngine) 
 		WARN_LOG(Log::G3D, "Shader cache version mismatch, %d, expected %d", header.version, CACHE_VERSION);
 		return false;
 	}
-
+	shaderCount = (int64_t)header.numVertexShaders + header.numFragmentShaders;
 	return true;
 }
 

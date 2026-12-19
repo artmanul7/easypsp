@@ -74,6 +74,7 @@ private:
 	// The slot the next save goes in, and how many slots before it hold states we can restore.
 	int next_ = 0;
 	int count_ = 0;
+	bool compactBlocked_ = false;
 	int size_;
 
 	std::vector<RewindState> states_;

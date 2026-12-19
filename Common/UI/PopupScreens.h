@@ -243,6 +243,8 @@ public:
 	TextEditPopupScreen(std::string *value, std::string_view placeholder, std::string_view title, int maxLen);
 	void CreatePopupContents(ViewGroup *parent) override;
 
+	void CreateViews() override;
+	UI::Margins RootMargins() const override;
 	const char *tag() const override { return "TextEditPopup"; }
 
 	void SetPasswordMasking(bool masking) {
