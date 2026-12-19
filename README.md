@@ -4,6 +4,25 @@ This update brings a faster second screen, lower memory use on RG DS Plus, a red
 
 This is the stable update for **Anbernic RG DS and RG DS Plus**, based on PPSSPP 2.0. The numbers below are from **RG DS Plus**. The two handhelds have different memory limits and displays.
 
+## Two screens in action
+
+<p align="center">
+  <a href="bananaos/gallery/jeanne-darc.png"><img src="bananaos/gallery/jeanne-darc.png" width="32%" alt="Jeanne d’Arc in 4:3 above a panel showing ally and enemy HP and MP"></a>
+  <a href="bananaos/gallery/gta-lcs.png"><img src="bananaos/gallery/gta-lcs.png" width="28%" alt="GTA Liberty City Stories in 4:3 with a full map on the lower screen"></a>
+  <a href="bananaos/gallery/ghost-of-sparta.png"><img src="bananaos/gallery/ghost-of-sparta.png" width="36%" alt="God of War Ghost of Sparta in widescreen above the dark Dashboard"></a>
+</p>
+
+**Jeanne d’Arc** and **GTA: Liberty City Stories** fill the top screen in **4:3**. The second screen shows battle stats or a live map. **God of War: Ghost of Sparta** keeps the original PSP widescreen view with the **Dashboard** below. The GTA photo shows an earlier build. Version 0.0.5 removed the yellow trail.
+
+<p align="center">
+  <a href="bananaos/gallery/dashboard-light.png"><img src="bananaos/gallery/dashboard-light.png" width="48%" alt="Light Dashboard showing The Sims 2 artwork and touch controls"></a>
+  <a href="bananaos/gallery/lumines.png"><img src="bananaos/gallery/lumines.png" width="48%" alt="Lumines companion showing the next three blocks, score, timer and board fill"></a>
+</p>
+
+**The Sims 2** shows the light Dashboard with touch controls. **Lumines** shows the next three blocks and the score. These two examples were rendered on PC using the 0.0.5 second-screen code and sample data.
+
+Open **Settings → Duo and Aspect Ratio** to choose a second-screen view or find 4:3 patches for supported editions. Select any image to see it full size.
+
 ## Install or update
 
 - **Already installed?** Make an in-game save, connect to Wi-Fi and open **Settings → System → EasyPSP → Check for updates**. Choose **Install the new version**, then **Restart EasyPSP**. Keep using the regular EasyPSP tile.
